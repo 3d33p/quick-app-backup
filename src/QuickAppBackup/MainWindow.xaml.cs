@@ -68,6 +68,8 @@ namespace QuickAppBackup
         readonly ObservableCollection<AppRow> rows = new ObservableCollection<AppRow>();
         string restoreFile;
         bool busy;
+        /// <summary>The tab the rows in the list belong to.</summary>
+        bool rowsAreRestore;
 
         bool Restoring => TabRestore.IsChecked == true;
         AppRow Selected => AppList.SelectedItem as AppRow;
@@ -104,12 +106,15 @@ namespace QuickAppBackup
         async Task Reload(string status = null)
         {
             if (busy) return;
-            string keep = Selected?.Id;
+            string keep = Selected?.Id, error = null;
             SetBusy(true, Restoring ? "Reading backup..." : "Looking for your apps...");
             try
             {
-                rows.Clear();
+                // On the same tab the old list stays until the new one is ready, so nothing flashes.
+                if (rowsAreRestore != Restoring) { rows.Clear(); UpdateUi(); }
+                rowsAreRestore = Restoring;
                 var list = Restoring ? await LoadBackup() : await Task.Run(() => ScanApps());
+                rows.Clear();
                 foreach (var r in list)
                 {
                     r.PropertyChanged += Row_Changed;
@@ -121,9 +126,11 @@ namespace QuickAppBackup
             catch (Exception ex)
             {
                 StatusText.Text = "";
-                ShowEmpty(ex.Message);
+                rows.Clear();
+                error = ex.Message;
             }
             finally { SetBusy(false); }
+            if (error != null) ShowEmpty(error); // after SetBusy, which puts the standard text there
         }
 
         List<AppRow> ScanApps()
@@ -276,7 +283,7 @@ namespace QuickAppBackup
                 ? "This folder is on your Windows drive. A clean install will erase it, so copy the backup somewhere else or change the folder." : "";
 
             if (!busy) ShowEmpty(restore && rows.Count == 0 ? "No backup found here. Use Choose file to pick one." : null);
-            else if (rows.Count == 0) ShowEmpty(null);
+            else ShowEmpty(rows.Count > 0 ? null : restore ? "Reading backup..." : "Looking for your apps...");
 
             var sel = restore ? null : Selected;
             BtnAdd.Visibility = vis;
@@ -284,8 +291,9 @@ namespace QuickAppBackup
             BtnExport.Visibility = sel?.Def?.items.Any(i => i.kind == "export") == true ? Visibility.Visible : Visibility.Collapsed;
             BtnFolder.Visibility = (restore ? Selected?.Saved?.Exe : sel?.Def?.exe) != null ? Visibility.Visible : Visibility.Collapsed;
 
-            foreach (var b in new UIElement[] { BtnRefresh, TabBackup, TabRestore, BtnAll, BtnNone, BtnAdd, BtnEdit, BtnRemove, BtnExport, BtnFolder, BtnBrowse, AppList })
+            foreach (var b in new UIElement[] { BtnRefresh, TabBackup, TabRestore, BtnAll, BtnNone, BtnAdd, BtnEdit, BtnRemove, BtnExport, BtnFolder, BtnBrowse })
                 b.IsEnabled = !busy;
+            AppList.Tag = !busy; // the list can still be read and scrolled while busy, only its checkboxes are locked
             BtnGo.IsEnabled = !busy && n > 0;
         }
 
@@ -339,7 +347,7 @@ namespace QuickAppBackup
 
         void AppList_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key != Key.Space || Selected == null || !Selected.Available) return;
+            if (e.Key != Key.Space || busy || Selected == null || !Selected.Available) return;
             Selected.Checked = !Selected.Checked;
             e.Handled = true;
         }

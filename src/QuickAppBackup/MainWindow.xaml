@@ -45,6 +45,7 @@
                   <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <CheckBox VerticalAlignment="Center" Focusable="False" IsEnabled="{Binding Available}"
+                          IsHitTestVisible="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}"
                           IsChecked="{Binding Checked, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
