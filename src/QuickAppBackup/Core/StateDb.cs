@@ -89,6 +89,25 @@ namespace QuickAppBackup.Core
         public static List<string[]> Query(string file, string sql, int columns) =>
             File.Exists(file) ? With(file, READONLY, db => Run(db, sql, columns)) : new List<string[]>();
 
+        /// <summary>Makes a new SQLite file. For the tests.</summary>
+        public static void Create(string file, params string[] sql)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            With(file, READWRITE | CREATE, db => { foreach (var s in sql) Run(db, s, 0); return 0; });
+        }
+
+        /// <summary>Changes an SQLite file and folds its -wal file into it.</summary>
+        public static void Execute(string file, params string[] sql)
+        {
+            With(file, READWRITE, db =>
+            {
+                foreach (var s in sql) Run(db, s, 0);
+                Run(db, "VACUUM", 0); // otherwise deleted text stays in the file
+                Run(db, "PRAGMA wal_checkpoint(TRUNCATE)", 0);
+                return 0;
+            });
+        }
+
         /// <summary>Creates the file the same way VS Code does if it doesn't exist yet.</summary>
         public static void Write(string file, string key, string value)
         {

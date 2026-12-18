@@ -104,7 +104,7 @@ namespace QuickAppBackup.Core
     public sealed class PathFixer
     {
         static readonly Encoding Latin1 = Encoding.GetEncoding(28591);
-        static readonly string[] TextTypes = { ".json", ".ini", ".xml", ".cfg", ".config", ".reg", ".conf", ".yaml", ".yml", ".toml", "" };
+        static readonly string[] TextTypes = { ".json", ".ini", ".xml", ".cfg", ".config", ".reg", ".conf", ".yaml", ".yml", ".toml", ".js", "" };
         const long MaxSize = 32 * 1024 * 1024;
 
         readonly List<KeyValuePair<string, string>> map;

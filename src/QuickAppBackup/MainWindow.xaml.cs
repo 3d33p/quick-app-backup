@@ -139,6 +139,7 @@ namespace QuickAppBackup
                 case "firewall": return "All inbound and outbound rules (asks for administrator permission)";
                 case "extensions": return "extension list";
                 case BrowserProfiles.Kind: return "Bookmarks, history, settings and extension data. No passwords, cookies or cache";
+                case FirefoxProfile.Kind: return "Extensions, bookmarks, history, search engines and all settings. No passwords, cookies or cache";
                 case "vscode-state": return "Favorites, tags and groups";
                 case "registry": return "registry settings";
                 default:

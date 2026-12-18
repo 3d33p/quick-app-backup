@@ -12,6 +12,7 @@ Portable: one `.exe`, nothing to install. It uses the .NET Framework 4.8 that co
 | ShareX | `Documents\ShareX` | Settings, hotkeys, uploaders and history. Not screenshots |
 | Bonjourr | The extension's data in Brave, Chrome, Edge or Vivaldi | Close the browser first. Also includes your newest `bonjourr-*.json` export as a fallback |
 | Brave Origin, Brave | Each profile separately: bookmarks, history, preferences, name and look, ad block lists, flags, extension data | See [Brave profiles](#brave-profiles) |
+| Firefox | The profile Firefox opens by default, including extensions, their data and search engines | See [Firefox](#firefox) |
 | Cursor | Settings, keybindings, snippets, profiles, `mcp.json`, rules, commands, agents, skills, extension list | Extensions are reinstalled by name, so you get current versions. Chats aren't included |
 | L13 Projects | Favorites, tags and groups, for Cursor and VS Code separately | Only this extension's entry in `state.vscdb` is read and written |
 | Fan Control | `Configurations` and `Plugins` | Found wherever the portable app is |
@@ -63,6 +64,20 @@ already in place by then.
 
 A profile goes to the profile with the same name. If there isn't one, it gets its old folder or a new one, and other
 profiles aren't touched. The exception is your first profile, which replaces the first profile on the new PC.
+
+## Firefox
+
+Close Firefox first. On a new PC, install the same or a newer version, open it once and close it before restoring. Firefox
+refuses a profile from a newer version than itself.
+
+The clone has your extensions with their settings, bookmarks, history, search engines, toolbar layout, containers, site
+permissions, dictionary and `userChrome.css`. If the profile isn't on the PC yet, it's added and made the default. The profile
+that was there stays, and you can open or delete it in `about:profiles`.
+
+**Not saved:** passwords, cookies (you sign in to sites again), form data and cards, certificates, the Firefox account and
+Sync, open and pinned tabs, website data and caches. Password manager and wallet extensions come along without their data.
+
+The Microsoft Store version of Firefox keeps its profile somewhere else and isn't supported.
 
 ## Adding an app to the built-in list
 

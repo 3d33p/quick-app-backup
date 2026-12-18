@@ -66,7 +66,7 @@ namespace QuickAppBackup.Core
                 return Json.Read<List<AppDef>>(r.ReadToEnd());
         }
 
-        public List<AppDef> AllApps() => BuiltIn().Concat(BrowserProfiles.Find()).Concat(settings.CustomApps).ToList();
+        public List<AppDef> AllApps() => BuiltIn().Concat(BrowserProfiles.Find()).Concat(FirefoxProfile.Find()).Concat(settings.CustomApps).ToList();
 
         // ------------------------------------------------------------------ planning
 
@@ -145,6 +145,10 @@ namespace QuickAppBackup.Core
                         plan.Parts.Add(new Part { Kind = item.kind, Source = path, Target = item.path, Key = item.key });
                     break;
 
+                case FirefoxProfile.Kind:
+                    if (FirefoxProfile.Exists(path)) plan.Parts.Add(new Part { Kind = item.kind, Source = path, Target = item.path });
+                    break;
+
                 case "export":
                     var file = FindExport(plan, item);
                     if (file != null)
@@ -216,6 +220,7 @@ namespace QuickAppBackup.Core
                 }
             }
             else if (p.Kind == BrowserProfiles.Kind) { p.Files = 1; p.Bytes = BrowserProfiles.Size(p.Source); }
+            else if (p.Kind == FirefoxProfile.Kind) { p.Files = 1; p.Bytes = FirefoxProfile.Size(p.Source); }
             else
             {
                 p.Files = 1;
@@ -273,7 +278,8 @@ namespace QuickAppBackup.Core
 
         public static bool BackupBlocked(Plan plan) => plan.Parts.Any(p =>
             p.Replace && DatabaseInUse(p.Source) ||
-            p.Kind == BrowserProfiles.Kind && Running(new[] { BrowserProfiles.ProcessOf(p.Target) }).Count > 0);
+            p.Kind == BrowserProfiles.Kind && Running(new[] { BrowserProfiles.ProcessOf(p.Target) }).Count > 0 ||
+            p.Kind == FirefoxProfile.Kind && Running(new[] { "firefox" }).Count > 0);
 
         public List<string> RestoreBlockers(BackedUpApp app)
         {
@@ -393,8 +399,10 @@ namespace QuickAppBackup.Core
                     break;
 
                 case BrowserProfiles.Kind:
+                case FirefoxProfile.Kind:
                     string copy = Path.Combine(temp, Guid.NewGuid().ToString("N"));
-                    BrowserProfiles.Collect(part.Source, copy, r.Problems);
+                    if (part.Kind == FirefoxProfile.Kind) FirefoxProfile.Collect(part.Source, copy, r.Problems);
+                    else BrowserProfiles.Collect(part.Source, copy, r.Problems);
                     part.Zip = at + "/";
                     part.Files = 0; part.Bytes = 0;
                     foreach (var rel in Walk(copy, null))
@@ -596,6 +604,7 @@ namespace QuickAppBackup.Core
                     string path = Folders.Expand(p.Target, installs[a.Id]);
                     bool exists = p.Kind == "folder" ? Directory.Exists(path) :
                                   p.Kind == "file" ? File.Exists(path) :
+                                  p.Kind == FirefoxProfile.Kind ? FirefoxProfile.Exists(path) :
                                   p.Kind == "registry" ? RegistryKeyExists(p.Target) :
                                   p.Kind == "vscode-state" && StateDb.Read(path, p.Key) != null;
                     if (exists) copy.Parts.Add(new Part
@@ -650,6 +659,11 @@ namespace QuickAppBackup.Core
                 case BrowserProfiles.Kind:
                     Extract(zip, part, staged, fixer);
                     BrowserProfiles.Restore(part, staged, r);
+                    break;
+
+                case FirefoxProfile.Kind:
+                    Extract(zip, part, staged, fixer);
+                    FirefoxProfile.Restore(part, staged, r);
                     break;
 
                 case "registry":

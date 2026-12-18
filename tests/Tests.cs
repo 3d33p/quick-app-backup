@@ -53,7 +53,7 @@ static class Tests
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps })
+            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, Firefox })
             {
                 Console.WriteLine(t.Method.Name);
                 try { t(); } catch (Exception ex) { Check(false, "threw " + ex); }
@@ -340,6 +340,71 @@ static class Tests
         Directory.Delete(Root(), true);
         res = NewEngine().Restore(b.File, new[] { work }, P(root, "safety"), Quiet);
         Check(res.Apps[0].Outcome == Outcome.Failed && res.Apps[0].Problems[0].Contains("open it once"), "asks for the browser first");
+    }
+
+    static void Firefox()
+    {
+        const string Leaf = "ab12cd34.default-release", Ext = "11111111-1111-1111-1111-111111111111", Bit = "22222222-2222-2222-2222-222222222222";
+        string Ff(params string[] rest) => rest.Aggregate(F("%APPDATA%", "Mozilla", "Firefox"), Path.Combine);
+        string Read(string f) => File.Exists(f) ? File.ReadAllText(f) : null;
+        // Paths in the files are written the Windows way, whatever this test runs on.
+        string oldHome = null, newHome = null;
+        if (Windows) oldHome = P(root, "fold", "Users", "bob").Replace(@"\", @"\\");
+
+        UsePc("fold", "bob");
+        string dir = Ff("Profiles", Leaf);
+        Put(Ff("profiles.ini"), "[Install308046B0AF4A39CB]\nDefault=Profiles/" + Leaf + "\nLocked=1\n\n[Profile1]\nName=default\nIsRelative=1\nPath=Profiles/zz.default\nDefault=1\n\n[Profile0]\nName=default-release\nIsRelative=1\nPath=Profiles/" + Leaf + "\n\n[General]\nStartWithLastProfile=1\nVersion=2\n");
+        Put(P(dir, "prefs.js"), "// Mozilla User Preferences\n\nuser_pref(\"browser.startup.homepage\", \"https://home.example/\");\nuser_pref(\"services.sync.username\", \"ME@MAIL\");\n" +
+            "user_pref(\"toolkit.profiles.storeID\", \"STORE\");\nuser_pref(\"browser.download.dir\", \"" + oldHome + "\\\\dl\");\n" +
+            "user_pref(\"extensions.webextensions.uuids\", \"{\\\"ublock@x\\\":\\\"" + Ext + "\\\",\\\"{446900e4-71c2-419f-a6a7-df9c091e268b}\\\":\\\"" + Bit + "\\\"}\");\n");
+        Put(P(dir, "extensions", "ublock@x.xpi"), "xpi");
+        Put(P(dir, "extensions.json"), "{}");
+        Put(P(dir, "search.json.mozlz4"), "search");
+        Put(P(dir, "places.sqlite"), "places");
+        Put(P(dir, "places.sqlite-wal"), "wal");
+        foreach (var f in new[] { "logins.json", "key4.db", "cookies.sqlite", "cert9.db", "signedInUser.json", "formhistory.sqlite", "sessionstore.jsonlz4" }) Put(P(dir, f), "SECRET");
+        Put(P(dir, "storage", "default", "moz-extension+++" + Ext + "^userContextId=4294967295", "idb", "1.sqlite"), "ext data");
+        Put(P(dir, "storage", "default", "moz-extension+++" + Bit + "^userContextId=4294967295", "idb", "1.sqlite"), "SECRET");
+        Put(P(dir, "storage", "default", "https+++site.com", "idb", "1.sqlite"), "SECRET");
+        StateDb.Create(P(dir, "storage.sqlite"), "CREATE TABLE cache (valid INTEGER)", "INSERT INTO cache VALUES (1)", "CREATE TABLE origin (origin TEXT)", "INSERT INTO origin VALUES ('https://SECRET')");
+        StateDb.Create(P(dir, "storage-sync-v2.sqlite"), "CREATE TABLE storage_sync_data (ext_id TEXT, data TEXT)", "INSERT INTO storage_sync_data VALUES ('ublock@x', 'keep'), ('{446900E4-71c2-419f-a6a7-df9c091e268b}', 'SECRET')");
+
+        var e = NewEngine();
+        var b = e.Backup(Plans(e, "browser-firefox"), P(root, "ff"), Quiet);
+        Check(b.Apps.Count == 1 && b.Apps[0].Outcome == Outcome.Done, "the default profile is found and saved " + string.Join("; ", b.Apps.SelectMany(a => a.Problems)));
+        using (var z = ZipFile.OpenRead(b.File))
+            Check(!z.Entries.Any(x => { using (var r = new StreamReader(x.Open(), Encoding.GetEncoding(28591))) { var t = r.ReadToEnd(); return t.Contains("SECRET") || t.Contains("ME@MAIL") || t.Contains("STORE\""); } }),
+                  "no passwords, cookies, accounts or site data in the backup");
+
+        UsePc("fnew", "alice");
+        if (Windows) newHome = P(root, "fnew", "Users", "alice").Replace(@"\", @"\\");
+        var res = NewEngine().Restore(b.File, new[] { "browser-firefox" }, P(root, "safety"), Quiet);
+        Check(res.Apps[0].Outcome == Outcome.Failed && res.Apps[0].Problems[0].Contains("open it once"), "asks for Firefox first");
+
+        Put(Ff("profiles.ini"), "[Profile0]\nName=default-release\nIsRelative=1\nPath=Profiles/new.default-release\nStoreID=keep\n\n[InstallE7CF176E110C211B]\nDefault=Profiles/new.default-release\nLocked=1\n\n[General]\nVersion=2\n");
+        Put(Ff("Profiles", "new.default-release", "prefs.js"), "new");
+        res = NewEngine().Restore(b.File, new[] { "browser-firefox" }, P(root, "safety"), Quiet);
+        dir = Ff("Profiles", Leaf);
+        string ini = Read(Ff("profiles.ini")).Replace("\r", "");
+        Check(res.Apps[0].Outcome == Outcome.Done, "restores next to a fresh profile " + string.Join("; ", res.Apps[0].Problems));
+        Check(ini.Contains("[InstallE7CF176E110C211B]\nDefault=Profiles/" + Leaf + "\nLocked=1") && ini.Contains("[Profile1]\nName=" + Leaf + "\nIsRelative=1\nPath=Profiles/" + Leaf + "\n") && ini.Contains("StoreID=keep"), "and becomes the default");
+        Check(Read(Ff("Profiles", "new.default-release", "prefs.js")) == "new", "the fresh profile is left alone");
+        Check(Read(P(dir, "extensions", "ublock@x.xpi")) == "xpi" && Read(P(dir, "search.json.mozlz4")) == "search" && Read(P(dir, "places.sqlite")) == "places" && Read(P(dir, "places.sqlite-wal")) == "wal"
+              && Read(P(dir, "storage", "default", "moz-extension+++" + Ext + "^userContextId=4294967295", "idb", "1.sqlite")) == "ext data", "extensions, their data, search engines and bookmarks arrive");
+        Check(StateDb.Query(P(dir, "storage-sync-v2.sqlite"), "SELECT data FROM storage_sync_data", 1).Single()[0] == "keep" && StateDb.Query(P(dir, "storage.sqlite"), "SELECT valid FROM cache", 1).Single()[0] == "0", "shared databases are cleaned, not dropped");
+        string prefs = Read(P(dir, "prefs.js"));
+        Check(prefs.Contains("home.example") && (!Windows || prefs.Contains(newHome + @"\\dl")), "settings arrive, with paths for the new user");
+
+        // Again over itself, with a newer state, then undo.
+        Put(P(dir, "places.sqlite"), "newer");
+        Put(P(dir, "places.sqlite-journal"), "stale");
+        Put(P(dir, "extensions", "added@x.xpi"), "added");
+        Put(P(dir, "logins.json"), "mine");
+        string before = Read(Ff("profiles.ini"));
+        res = NewEngine().Restore(b.File, new[] { "browser-firefox" }, P(root, "safety"), Quiet);
+        Check(Read(P(dir, "places.sqlite")) == "places" && !File.Exists(P(dir, "places.sqlite-journal")) && !File.Exists(P(dir, "extensions", "added@x.xpi")) && Read(P(dir, "logins.json")) == "mine" && Read(Ff("profiles.ini")) == before, "over the same profile, saved passwords stay");
+        NewEngine().Restore(res.SafetyFile, new[] { "browser-firefox" }, P(root, "safety"), Quiet);
+        Check(Read(P(dir, "places.sqlite")) == "newer" && Read(P(dir, "extensions", "added@x.xpi")) == "added", "undo works for Firefox");
     }
 
     static void MoreApps()
