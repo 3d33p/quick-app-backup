@@ -216,7 +216,7 @@ namespace QuickAppBackup.Core
                 foreach (var f in Walk(p.Source, p.Exclude))
                 {
                     p.Files++;
-                    try { p.Bytes += new FileInfo(Path.Combine(p.Source, f)).Length; } catch { }
+                    try { p.Bytes += new FileInfo(Tools.Long(Path.Combine(p.Source, f))).Length; } catch { }
                 }
             }
             else if (p.Kind == BrowserProfiles.Kind) { p.Files = 1; p.Bytes = BrowserProfiles.Size(p.Source); }
@@ -231,6 +231,7 @@ namespace QuickAppBackup.Core
         /// <summary>Relative paths of all files. Skips links, excluded names and LevelDB's LOCK files.</summary>
         static IEnumerable<string> Walk(string root, List<string> exclude)
         {
+            root = Tools.Long(root);
             var todo = new Stack<string>();
             todo.Push("");
             while (todo.Count > 0)
@@ -266,6 +267,7 @@ namespace QuickAppBackup.Core
         /// <summary>Chromium databases hold a LOCK file open while their program runs; a copy taken then can be broken.</summary>
         public static bool DatabaseInUse(string dir)
         {
+            dir = Tools.Long(dir);
             if (dir == null || !Directory.Exists(dir)) return false;
             string[] locks;
             try { locks = Directory.GetFiles(dir, "LOCK", SearchOption.AllDirectories); } catch { return false; }
@@ -452,6 +454,7 @@ namespace QuickAppBackup.Core
         static long AddFile(ZipArchive zip, string file, string entry, out bool complete)
         {
             complete = true;
+            file = Tools.Long(file);
             using (var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 var e = zip.CreateEntry(entry, CompressionLevel.Optimal);
@@ -716,7 +719,7 @@ namespace QuickAppBackup.Core
                 if (part.Skip != null && part.Skip.Contains(rel)) continue;
                 if (rel.Split('/', '\\').Any(s => s.Length == 0 || s == "." || s == ".." || s.Contains(":")))
                     throw new InvalidDataException("The backup file has an unsafe path.");
-                string file = Path.Combine(to, rel.Replace('/', Path.DirectorySeparatorChar));
+                string file = Tools.Long(Path.Combine(to, rel.Replace('/', Path.DirectorySeparatorChar)));
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
                 using (var s = e.Open())
                 {

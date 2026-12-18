@@ -126,7 +126,7 @@ namespace QuickAppBackup.Core
             long total = 0;
             foreach (var f in Files(dir).Concat(new[] { "Preferences" })) total += new FileInfo(Path.Combine(dir, f)).Length;
             foreach (var d in Dirs(dir))
-                try { total += new DirectoryInfo(Path.Combine(dir, d)).GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch { }
+                try { total += new DirectoryInfo(Tools.Long(Path.Combine(dir, d))).GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch { }
             return total;
         }
 
@@ -159,6 +159,8 @@ namespace QuickAppBackup.Core
 
         static void CopyDatabase(string from, string to)
         {
+            from = Tools.Long(from);
+            to = Tools.Long(to);
             Directory.CreateDirectory(to);
             foreach (var f in Directory.GetFiles(from)) if (Path.GetFileName(f) != "LOCK") File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
             foreach (var d in Directory.GetDirectories(from)) CopyDatabase(d, Path.Combine(to, Path.GetFileName(d)));

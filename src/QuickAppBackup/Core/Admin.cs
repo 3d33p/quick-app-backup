@@ -106,6 +106,17 @@ namespace QuickAppBackup.Core
     {
         public static string System32(string exe) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), exe);
 
+        /// <summary>
+        /// Windows refuses paths over 260 characters unless they start with \\?\. Browser data in a temporary folder gets longer
+        /// than that. Use this wherever files deep inside a folder are touched, but not for paths given to other programs.
+        /// </summary>
+        public static string Long(string path)
+        {
+            if (path == null || Path.DirectorySeparatorChar != '\\' || path.StartsWith(@"\\?\")) return path;
+            path = Path.GetFullPath(path);
+            return path.StartsWith(@"\\") ? @"\\?\UNC\" + path.Substring(2) : @"\\?\" + path;
+        }
+
         public static string NewTempDir()
         {
             string d = Path.Combine(Path.GetTempPath(), "QuickAppBackup", Guid.NewGuid().ToString("N"));
@@ -113,7 +124,7 @@ namespace QuickAppBackup.Core
             return d;
         }
 
-        public static void TryDeleteDir(string dir) { try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { } }
+        public static void TryDeleteDir(string dir) { try { dir = Long(dir); if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { } }
 
         /// <summary>Runs a console program hidden. Throws with its output if it fails.</summary>
         public static string Exec(string file, string args, int timeoutSeconds)
@@ -145,6 +156,8 @@ namespace QuickAppBackup.Core
 
         public static void CopyDir(string from, string to)
         {
+            from = Long(from);
+            to = Long(to);
             Directory.CreateDirectory(to);
             foreach (var f in Directory.GetFiles(from)) CopyFile(f, Path.Combine(to, Path.GetFileName(f)));
             foreach (var d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
@@ -153,6 +166,8 @@ namespace QuickAppBackup.Core
         /// <summary>Replaces a whole folder, putting the old one back if anything goes wrong.</summary>
         public static void Swap(string from, string target)
         {
+            from = Long(from);
+            target = Long(target);
             string old = target + ".qab-old";
             if (Directory.Exists(old))
             {
@@ -173,6 +188,8 @@ namespace QuickAppBackup.Core
 
         public static void CopyFile(string from, string to)
         {
+            from = Long(from);
+            to = Long(to);
             Directory.CreateDirectory(Path.GetDirectoryName(to));
             if (File.Exists(to)) File.SetAttributes(to, FileAttributes.Normal); // read-only or hidden files can't be overwritten
             File.Copy(from, to, true);

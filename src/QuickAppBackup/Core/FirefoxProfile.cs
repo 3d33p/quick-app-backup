@@ -130,7 +130,7 @@ namespace QuickAppBackup.Core
         {
             long total = new FileInfo(Path.Combine(dir, "prefs.js")).Length + Files(dir).Sum(f => new FileInfo(Path.Combine(dir, f)).Length);
             foreach (var d in Dirs(dir))
-                try { total += new DirectoryInfo(Path.Combine(dir, d)).GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch { }
+                try { total += new DirectoryInfo(Tools.Long(Path.Combine(dir, d))).GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch { }
             return total;
         }
 

@@ -24,6 +24,7 @@ static class Tests
 
     static void Put(string file, string text)
     {
+        file = Tools.Long(file);
         Directory.CreateDirectory(Path.GetDirectoryName(file));
         File.WriteAllText(file, text);
     }
@@ -346,7 +347,8 @@ static class Tests
     {
         const string Leaf = "ab12cd34.default-release", Ext = "11111111-1111-1111-1111-111111111111", Bit = "22222222-2222-2222-2222-222222222222";
         string Ff(params string[] rest) => rest.Aggregate(F("%APPDATA%", "Mozilla", "Firefox"), Path.Combine);
-        string Read(string f) => File.Exists(f) ? File.ReadAllText(f) : null;
+        string Read(string f) => File.Exists(Tools.Long(f)) ? File.ReadAllText(Tools.Long(f)) : null;
+        string deep = new string('d', 60) + ".files"; // over 260 characters in total, as happens with real profiles
         // Paths in the files are written the Windows way, whatever this test runs on.
         string oldHome = null, newHome = null;
         if (Windows) oldHome = P(root, "fold", "Users", "bob").Replace(@"\", @"\\");
@@ -363,7 +365,7 @@ static class Tests
         Put(P(dir, "places.sqlite"), "places");
         Put(P(dir, "places.sqlite-wal"), "wal");
         foreach (var f in new[] { "logins.json", "key4.db", "cookies.sqlite", "cert9.db", "signedInUser.json", "formhistory.sqlite", "sessionstore.jsonlz4" }) Put(P(dir, f), "SECRET");
-        Put(P(dir, "storage", "default", "moz-extension+++" + Ext + "^userContextId=4294967295", "idb", "1.sqlite"), "ext data");
+        Put(P(dir, "storage", "default", "moz-extension+++" + Ext + "^userContextId=4294967295", "idb", deep, "1.sqlite"), "ext data");
         Put(P(dir, "storage", "default", "moz-extension+++" + Bit + "^userContextId=4294967295", "idb", "1.sqlite"), "SECRET");
         Put(P(dir, "storage", "default", "https+++site.com", "idb", "1.sqlite"), "SECRET");
         StateDb.Create(P(dir, "storage.sqlite"), "CREATE TABLE cache (valid INTEGER)", "INSERT INTO cache VALUES (1)", "CREATE TABLE origin (origin TEXT)", "INSERT INTO origin VALUES ('https://SECRET')");
@@ -390,7 +392,7 @@ static class Tests
         Check(ini.Contains("[InstallE7CF176E110C211B]\nDefault=Profiles/" + Leaf + "\nLocked=1") && ini.Contains("[Profile1]\nName=" + Leaf + "\nIsRelative=1\nPath=Profiles/" + Leaf + "\n") && ini.Contains("StoreID=keep"), "and becomes the default");
         Check(Read(Ff("Profiles", "new.default-release", "prefs.js")) == "new", "the fresh profile is left alone");
         Check(Read(P(dir, "extensions", "ublock@x.xpi")) == "xpi" && Read(P(dir, "search.json.mozlz4")) == "search" && Read(P(dir, "places.sqlite")) == "places" && Read(P(dir, "places.sqlite-wal")) == "wal"
-              && Read(P(dir, "storage", "default", "moz-extension+++" + Ext + "^userContextId=4294967295", "idb", "1.sqlite")) == "ext data", "extensions, their data, search engines and bookmarks arrive");
+              && Read(P(dir, "storage", "default", "moz-extension+++" + Ext + "^userContextId=4294967295", "idb", deep, "1.sqlite")) == "ext data", "extensions, their data, search engines and bookmarks arrive");
         Check(StateDb.Query(P(dir, "storage-sync-v2.sqlite"), "SELECT data FROM storage_sync_data", 1).Single()[0] == "keep" && StateDb.Query(P(dir, "storage.sqlite"), "SELECT valid FROM cache", 1).Single()[0] == "0", "shared databases are cleaned, not dropped");
         string prefs = Read(P(dir, "prefs.js"));
         Check(prefs.Contains("home.example") && (!Windows || prefs.Contains(newHome + @"\\dl")), "settings arrive, with paths for the new user");
