@@ -62,6 +62,8 @@ namespace QuickAppBackup.UI
 
         public static string PickFolder(Window owner, string title, string start)
         {
+            try { return FolderPicker.Show(new WindowInteropHelper(owner).Handle, title, start); }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException || ex is InvalidCastException) { /* use the old one */ }
             using (var d = new System.Windows.Forms.FolderBrowserDialog { Description = title, SelectedPath = start ?? "", ShowNewFolderButton = true })
                 return d.ShowDialog(new Handle(owner)) == System.Windows.Forms.DialogResult.OK ? d.SelectedPath : null;
         }

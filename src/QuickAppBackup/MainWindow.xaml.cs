@@ -334,7 +334,7 @@ namespace QuickAppBackup
             var row = Selected;
             if (row == null) return;
             string exe = row.Saved?.Exe ?? row.Def?.exe;
-            string dir = Dialogs.PickFolder(this, $"Choose the folder that contains {exe}", row.Plan?.InstallDir ?? row.Saved?.InstallDir);
+            string dir = Dialogs.PickFolder(this, $"Choose the folder that contains {exe}", row.Plan?.InstallDir ?? Locator.Guess(row.Name, exe, settings.InstallDirs.TryGetValue(row.Id, out var old) ? old : row.Saved?.InstallDir));
             if (dir == null) return;
             if (!File.Exists(Path.Combine(dir, exe)))
             {
@@ -350,7 +350,8 @@ namespace QuickAppBackup
         {
             var row = Selected;
             if (row == null) return;
-            string f = Dialogs.PickFile(this, "Choose the file exported from " + row.Name, "All files|*.*", Folders.Known["%DOCUMENTS%"]);
+            string f = Dialogs.PickFile(this, "Choose the file exported from " + row.Name, "All files|*.*",
+                Path.GetDirectoryName(row.Plan?.Parts.FirstOrDefault(p => p.Kind == "export")?.Source) ?? Folders.Known["%DOCUMENTS%"]);
             if (f == null) return;
             settings.ExportFiles[row.Id] = f;
             Save();

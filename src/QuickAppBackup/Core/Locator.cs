@@ -37,6 +37,38 @@ namespace QuickAppBackup.Core
             return found;
         }
 
+        /// <summary>
+        /// Where to start looking by hand for an app that wasn't found: where it was before, a folder that has its name,
+        /// the folder with the other portable apps, or Program Files.
+        /// </summary>
+        public static string Guess(string name, string exe, string before)
+        {
+            if (!string.IsNullOrEmpty(before))
+            {
+                if (Directory.Exists(before)) return before;
+                string parent = Path.GetDirectoryName(before);
+                // Not the top of a drive: that says nothing about where the app is.
+                if (parent != null && Path.GetDirectoryName(parent) != null && Directory.Exists(parent)) before = parent; else before = null;
+            }
+            var roots = Roots().Where(Directory.Exists).ToList();
+            return ByName(roots, name, exe) ?? before
+                ?? roots.FirstOrDefault(r => PortableRoots.Contains(Path.GetFileName(r), StringComparer.OrdinalIgnoreCase) && !r.StartsWith(LocalAppData, StringComparison.OrdinalIgnoreCase))
+                ?? roots.FirstOrDefault();
+        }
+
+        /// <summary>Compares letters and digits only, so "Fan Control", "FanControl" and "FanControl_v226" are the same app.</summary>
+        public static string ByName(IEnumerable<string> roots, string name, string exe)
+        {
+            string Key(string s) => new string((s ?? "").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+            var keys = new[] { Key(name), Key(Path.GetFileNameWithoutExtension(exe)) }.Where(k => k.Length > 2).Distinct().ToList();
+            var dirs = new List<string>();
+            foreach (var r in roots) try { dirs.AddRange(Directory.GetDirectories(r)); } catch { }
+            return dirs.FirstOrDefault(d => keys.Contains(Key(Path.GetFileName(d))))
+                ?? dirs.FirstOrDefault(d => keys.Any(k => Key(Path.GetFileName(d)).StartsWith(k, StringComparison.Ordinal)));
+        }
+
+        static string LocalAppData => Folders.Known.TryGetValue("%LOCALAPPDATA%", out var d) ? d : "?";
+
         static IEnumerable<string> FromProcesses(string exe)
         {
             var dirs = new List<string>();
@@ -123,7 +155,7 @@ namespace QuickAppBackup.Core
             }
         }
 
-        static IEnumerable<string> FromFolders()
+        static List<string> Roots()
         {
             var roots = new List<string>();
             foreach (var t in new[] { "%PROGRAMFILES%", "%PROGRAMFILES(X86)%" })
@@ -135,8 +167,13 @@ namespace QuickAppBackup.Core
                     roots.AddRange(PortableRoots.Select(n => Path.Combine(d.RootDirectory.FullName, n)));
             }
             catch { }
+            return roots;
+        }
+
+        static IEnumerable<string> FromFolders()
+        {
             var dirs = new List<string>();
-            foreach (var r in roots.Where(Directory.Exists))
+            foreach (var r in Roots().Where(Directory.Exists))
                 try { dirs.AddRange(Directory.GetDirectories(r)); } catch { }
             return dirs;
         }

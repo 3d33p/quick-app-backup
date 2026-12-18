@@ -54,7 +54,7 @@ static class Tests
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, Firefox })
+            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, Firefox, FolderGuess })
             {
                 Console.WriteLine(t.Method.Name);
                 try { t(); } catch (Exception ex) { Check(false, "threw " + ex); }
@@ -407,6 +407,17 @@ static class Tests
         Check(Read(P(dir, "places.sqlite")) == "places" && !File.Exists(P(dir, "places.sqlite-journal")) && !File.Exists(P(dir, "extensions", "added@x.xpi")) && Read(P(dir, "logins.json")) == "mine" && Read(Ff("profiles.ini")) == before, "over the same profile, saved passwords stay");
         NewEngine().Restore(res.SafetyFile, new[] { "browser-firefox" }, P(root, "safety"), Quiet);
         Check(Read(P(dir, "places.sqlite")) == "newer" && Read(P(dir, "extensions", "added@x.xpi")) == "added", "undo works for Firefox");
+    }
+
+    static void FolderGuess()
+    {
+        string apps = P(root, "guess", "Apps"), pf = P(root, "guess", "Program Files");
+        foreach (var d in new[] { P(apps, "Fan Control"), P(apps, "Fan Control Old"), P(apps, "WinaeroTweaker_1.6"), P(pf, "XnConvert") }) Directory.CreateDirectory(d);
+        string By(string name, string exe) => Path.GetFileName(Locator.ByName(new[] { apps, pf }, name, exe) ?? "none");
+        Check(By("Fan Control", "FanControl.exe") == "Fan Control" && By("Winaero Tweaker", "WinaeroTweaker.exe") == "WinaeroTweaker_1.6" && By("XnConvert", "xnconvert.exe") == "XnConvert", "finds folders by app name");
+        Check(By("MSI Afterburner", "MSIAfterburner.exe") == "none", "doesn't guess a different app");
+        Check(Locator.Guess("Nothing Like It", "nothinglikeit.exe", P(apps, "Fan Control")) == P(apps, "Fan Control"), "starts where the app was before");
+        Check(Locator.Guess("Nothing Like It", "nothinglikeit.exe", P(apps, "Gone")) == apps, "or next to where it was");
     }
 
     static void MoreApps()
