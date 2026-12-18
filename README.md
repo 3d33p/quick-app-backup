@@ -1,0 +1,85 @@
+# Quick App Backup
+
+Saves the settings of your Windows apps to one zip file and puts them back on another PC or after a clean install.
+
+Portable: one `.exe`, nothing to install. It uses the .NET Framework 4.8 that comes with Windows 10 and 11.
+
+## What it backs up
+
+| App | What's saved | Good to know |
+| --- | --- | --- |
+| Adobe Photoshop | `AppData\Roaming\Adobe\Adobe Photoshop *` | Without AutoRecover, logs and font caches. Restores to the same Photoshop version |
+| ShareX | `Documents\ShareX` | Settings, hotkeys, uploaders and history. Not screenshots |
+| Bonjourr | The extension's data in Brave, Chrome, Edge or Vivaldi | Close the browser first. Also includes your newest `bonjourr-*.json` export as a fallback |
+| Cursor | Settings, keybindings, snippets, profiles, `mcp.json`, rules, commands, agents, skills, extension list | Extensions are reinstalled by name, so you get current versions. Chats aren't included |
+| L13 Projects | Favorites, tags and groups, for Cursor and VS Code separately | Only this extension's entry in `state.vscdb` is read and written |
+| Fan Control | `Configurations` and `Plugins` | Found wherever the portable app is |
+| MSI Afterburner, RivaTuner | `Profiles` | Restoring needs administrator permission |
+| Syncthing, SyncTrayzor | Config, device identity and keys | The index is left out on purpose; Syncthing rebuilds it |
+| Windows Firewall | All rules | Needs administrator permission. Restoring replaces every rule, so it's unticked by default |
+| WinRAR | Registry settings and `AppData\Roaming\WinRAR` | |
+| Winaero Tweaker | Your newest `Winaero*.ini` export | The app has no way to export automatically, so export in it first. Import by hand after restoring |
+| XnConvert | Settings and presets | |
+| GitHub Desktop Plus | Repository list, aliases, groups and preferences | Sign in again after restoring |
+
+Use **Add app** for anything else: pick its settings folders, files or registry keys.
+
+## Use
+
+**Back up:** tick your apps, choose a folder that isn't on your Windows drive, click **Back up**.
+
+**Restore:** install your apps first, open the **Restore** tab, pick the zip, tick what you want, click **Restore**.
+
+- Your current settings are saved to a `BeforeRestore_*.zip` first. Restore that file to undo. If it can't be made, nothing is changed.
+- Firewall rules are saved to `FirewallBeforeRestore_*.wfw` instead. Import that in Windows Defender Firewall with Advanced Security to undo.
+- If your user name or an app's folder is different on the new PC, paths inside config files are updated.
+- The app's own settings are in `QuickAppBackup.settings.json` next to the exe. Keep them together.
+
+> **The zip isn't encrypted.** It can contain private data, such as your Syncthing key, ShareX upload logins and
+> API keys in Cursor's `mcp.json`. Don't share it or put it somewhere public.
+
+> **Syncthing:** the new PC takes over the old one's identity. Don't run both at the same time.
+
+## Adding an app to the built-in list
+
+Add an entry to [`src/QuickAppBackup/apps.json`](src/QuickAppBackup/apps.json):
+
+```json
+{
+  "id": "notepadpp", "name": "Notepad++",
+  "processes": ["notepad++"],
+  "items": [
+    { "kind": "folder", "path": "%APPDATA%\\Notepad++", "exclude": ["backup"] }
+  ]
+}
+```
+
+| Kind | Saves | Fields |
+| --- | --- | --- |
+| `folder` | A folder. `*` works in its last name | `path`, `exclude`, `replace` (swap the whole folder instead of merging; needed for databases) |
+| `file` | One file | `path` |
+| `registry` | A key and everything below it | `path` |
+| `extensions` | Extension list of a VS Code based editor | `path` to its `extensions.json`, `cli` |
+| `vscode-state` | What one extension stored in `state.vscdb` | `path`, `key` (`publisher.name`) |
+| `browser-extension` | Settings of a Chromium extension | `ids` |
+| `export` | The newest file you exported from the app by hand | `patterns`, `folders`, `help`, `optional` |
+| `firewall` | Windows Firewall rules | |
+
+Paths can start with `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%`, `%DOCUMENTS%`, `%DESKTOP%`, `%DOWNLOADS%`,
+`%PROGRAMFILES%`, `%PROGRAMFILES(X86)%` or `%INSTALL%`. `%INSTALL%` is the app's own folder and needs `"exe": "Name.exe"`.
+
+## Building
+
+Requires the .NET SDK (8 or newer) on Windows:
+
+```
+dotnet run --project tests/Tests.csproj
+dotnet build src/QuickAppBackup/QuickAppBackup.csproj -c Release
+```
+
+Every push to `dev` or `main` runs the tests and builds an exe (Actions tab > the run > Artifacts).
+To release, push a tag such as `v1.0.0` on `main`.
+
+## License
+
+[GNU General Public License v3.0](LICENSE).

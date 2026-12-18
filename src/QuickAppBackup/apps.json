@@ -1,0 +1,127 @@
+[
+  {
+    "id": "photoshop", "name": "Adobe Photoshop",
+    "processes": ["Photoshop"],
+    "restoreNote": "Settings go back to the same version's folder. Sign in to Creative Cloud as usual.",
+    "items": [
+      { "kind": "folder", "path": "%APPDATA%\\Adobe\\Adobe Photoshop *",
+        "exclude": ["AutoRecover", "Logs", "CT Font Cache", "FontFeatureCache"] }
+    ]
+  },
+  {
+    "id": "sharex", "name": "ShareX",
+    "processes": ["ShareX"],
+    "items": [
+      { "kind": "folder", "path": "%DOCUMENTS%\\ShareX", "exclude": ["Screenshots", "Logs", "Models", "Backup"] }
+    ]
+  },
+  {
+    "id": "bonjourr", "name": "Bonjourr",
+    "restoreNote": "Install the Bonjourr extension first, then close the browser and restore.",
+    "items": [
+      { "kind": "browser-extension", "ids": ["dlnejlppicbjfcfcedcflplfjajinajd", "dehmmlejmefjphdeoagelkpaoolicmid"] },
+      { "kind": "export", "patterns": ["bonjourr-*.json"], "folders": ["%DOWNLOADS%", "%DOCUMENTS%", "%DESKTOP%"],
+        "optional": true, "help": "Bonjourr settings > Import" }
+    ]
+  },
+  {
+    "id": "cursor", "name": "Cursor",
+    "processes": ["Cursor"],
+    "restoreNote": "Install Cursor first so its extensions can be reinstalled.",
+    "items": [
+      { "kind": "file", "path": "%APPDATA%\\Cursor\\User\\settings.json" },
+      { "kind": "file", "path": "%APPDATA%\\Cursor\\User\\keybindings.json" },
+      { "kind": "file", "path": "%APPDATA%\\Cursor\\User\\tasks.json" },
+      { "kind": "folder", "path": "%APPDATA%\\Cursor\\User\\snippets" },
+      { "kind": "folder", "path": "%APPDATA%\\Cursor\\User\\profiles" },
+      { "kind": "file", "path": "%USERPROFILE%\\.cursor\\mcp.json" },
+      { "kind": "folder", "path": "%USERPROFILE%\\.cursor\\rules" },
+      { "kind": "folder", "path": "%USERPROFILE%\\.cursor\\commands" },
+      { "kind": "folder", "path": "%USERPROFILE%\\.cursor\\agents" },
+      { "kind": "folder", "path": "%USERPROFILE%\\.cursor\\skills" },
+      { "kind": "extensions", "path": "%USERPROFILE%\\.cursor\\extensions\\extensions.json",
+        "cli": ["%LOCALAPPDATA%\\Programs\\cursor\\resources\\app\\bin\\cursor.cmd",
+                "%PROGRAMFILES%\\cursor\\resources\\app\\bin\\cursor.cmd"] }
+    ]
+  },
+  {
+    "id": "l13-cursor", "name": "L13 Projects (Cursor)",
+    "processes": ["Cursor"],
+    "items": [
+      { "kind": "vscode-state", "path": "%APPDATA%\\Cursor\\User\\globalStorage\\state.vscdb", "key": "L13RARY.l13-projects" }
+    ]
+  },
+  {
+    "id": "l13-vscode", "name": "L13 Projects (VS Code)",
+    "processes": ["Code"],
+    "items": [
+      { "kind": "vscode-state", "path": "%APPDATA%\\Code\\User\\globalStorage\\state.vscdb", "key": "L13RARY.l13-projects" }
+    ]
+  },
+  {
+    "id": "fancontrol", "name": "Fan Control",
+    "exe": "FanControl.exe", "processes": ["FanControl"],
+    "items": [
+      { "kind": "folder", "path": "%INSTALL%\\Configurations" },
+      { "kind": "folder", "path": "%INSTALL%\\Plugins" }
+    ]
+  },
+  {
+    "id": "afterburner", "name": "MSI Afterburner",
+    "exe": "MSIAfterburner.exe", "processes": ["MSIAfterburner"],
+    "restoreNote": "Overclock profiles belong to one graphics card and are ignored on a different one.",
+    "items": [ { "kind": "folder", "path": "%INSTALL%\\Profiles" } ]
+  },
+  {
+    "id": "rtss", "name": "RivaTuner Statistics Server",
+    "exe": "RTSS.exe", "processes": ["RTSS", "MSIAfterburner"],
+    "items": [ { "kind": "folder", "path": "%INSTALL%\\Profiles" } ]
+  },
+  {
+    "id": "syncthing", "name": "Syncthing + SyncTrayzor",
+    "processes": ["syncthing", "SyncTrayzor"],
+    "restoreNote": "The new PC takes over this PC's Syncthing identity. Don't run both at the same time. The index is rebuilt on first start.",
+    "items": [
+      { "kind": "folder", "path": "%LOCALAPPDATA%\\Syncthing", "exclude": ["index-*", "*.log", "*.lock", "*.exe", "*.exe.old"] },
+      { "kind": "folder", "path": "%APPDATA%\\SyncTrayzor", "exclude": ["logs", "*.exe", "*.exe.old"] }
+    ]
+  },
+  {
+    "id": "firewall", "name": "Windows Firewall rules",
+    "restoreNote": "Replaces every current firewall rule. The current rules are saved next to your backup first.",
+    "items": [ { "kind": "firewall" } ]
+  },
+  {
+    "id": "winrar", "name": "WinRAR",
+    "processes": ["WinRAR"],
+    "items": [
+      { "kind": "registry", "path": "HKEY_CURRENT_USER\\Software\\WinRAR" },
+      { "kind": "folder", "path": "%APPDATA%\\WinRAR" }
+    ]
+  },
+  {
+    "id": "winaero", "name": "Winaero Tweaker",
+    "exe": "WinaeroTweaker.exe",
+    "items": [
+      { "kind": "export", "patterns": ["Winaero*.ini"], "folders": ["%DOCUMENTS%", "%DESKTOP%", "%DOWNLOADS%", "%INSTALL%"],
+        "help": "Tools > Import/Export tweaks" }
+    ]
+  },
+  {
+    "id": "xnconvert", "name": "XnConvert",
+    "exe": "xnconvert.exe", "processes": ["xnconvert"],
+    "items": [
+      { "kind": "folder", "path": "%APPDATA%\\XnConvert", "exclude": ["batch_convert_log.txt"] },
+      { "kind": "folder", "path": "%INSTALL%\\presets" }
+    ]
+  },
+  {
+    "id": "desktop-plus", "name": "GitHub Desktop Plus",
+    "processes": ["Desktop Plus", "DesktopPlus"],
+    "restoreNote": "Sign in again after restoring. Repositories that aren't at the same path show as missing until you locate them.",
+    "items": [
+      { "kind": "folder", "path": "%APPDATA%\\Desktop Plus\\IndexedDB", "replace": true },
+      { "kind": "folder", "path": "%APPDATA%\\Desktop Plus\\Local Storage", "replace": true }
+    ]
+  }
+]

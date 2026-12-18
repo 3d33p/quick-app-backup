@@ -1,0 +1,66 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main, dev]
+    tags: ['v*']
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Work out version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $v = $env:GITHUB_REF_NAME.TrimStart('v') }
+          else { $v = "0.0.$env:GITHUB_RUN_NUMBER-$($env:GITHUB_REF_NAME -replace '[^A-Za-z0-9]','-')" }
+          # Assembly versions must be numeric: drop any -beta style suffix for that part.
+          $numeric = ($v -split '-')[0]
+          "VERSION=$v" >> $env:GITHUB_ENV
+          "NUMERIC_VERSION=$numeric" >> $env:GITHUB_ENV
+
+      - name: Test
+        run: dotnet run --project tests/Tests.csproj -c Release
+
+      - name: Build
+        run: >
+          dotnet build src/QuickAppBackup/QuickAppBackup.csproj -c Release
+          -p:Version=${{ env.NUMERIC_VERSION }}
+          -p:InformationalVersion=${{ env.VERSION }}
+
+      - name: Collect exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $exe = Get-ChildItem src/QuickAppBackup/bin -Recurse -Filter QuickAppBackup.exe | Select-Object -First 1
+          Copy-Item $exe.FullName dist/QuickAppBackup.exe
+          $hash = (Get-FileHash dist/QuickAppBackup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  QuickAppBackup.exe" | Out-File -Encoding ascii dist/QuickAppBackup.exe.sha256
+          Get-ChildItem dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QuickAppBackup-${{ env.VERSION }}
+          path: dist/*
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/QuickAppBackup.exe
+            dist/QuickAppBackup.exe.sha256
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
