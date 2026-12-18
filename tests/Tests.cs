@@ -53,7 +53,7 @@ static class Tests
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var t in new Action[] { AppList, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom })
+            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom })
             {
                 Console.WriteLine(t.Method.Name);
                 try { t(); } catch (Exception ex) { Check(false, "threw " + ex); }
@@ -72,6 +72,26 @@ static class Tests
         Check(apps.Select(a => a.id).Distinct().Count() == apps.Count, "ids are unique");
         Check(apps.SelectMany(a => a.items).All(i => kinds.Contains(i.kind)), "only known kinds");
         Check(apps.All(a => a.exe != null || !a.items.Any(i => (i.path ?? "").StartsWith("%INSTALL%"))), "%INSTALL% always comes with an exe");
+    }
+
+    static void JsonFormat()
+    {
+        string tricky = "q\" b\\ n\n t\t \u0001 é 日 😀 </x>";
+        var s = new Settings { BackupFolder = tricky, Unticked = { "a", "" }, InstallDirs = { [tricky] = @"D:\x" } };
+        var back = Json.Read<Settings>("\uFEFF" + Json.Write(s));
+        Check(back.BackupFolder == tricky && back.InstallDirs[tricky] == @"D:\x" && back.Unticked.SequenceEqual(s.Unticked), "text survives");
+        var p = Json.Read<Part>(Json.Write(new Part { Bytes = 5000000000, Files = 3, Replace = true, Source = "secret" }));
+        Check(p.Bytes == 5000000000 && p.Files == 3 && p.Replace && p.Exclude == null && p.Source == null, "numbers, flags and nulls survive");
+        var d = (Dictionary<string, object>)Json.ReadAny(" { \"u\" : \"\\u00e9\\/\", \"n\": [ -1.5e2, 7, true, null, {}, [] ] } ");
+        var n = (object[])d["n"];
+        Check((string)d["u"] == "é/" && (double)n[0] == -150 && (long)n[1] == 7 && (bool)n[2] && n[3] == null && n.Length == 6, "reads standard JSON");
+        Check(Json.Read<AppDef>("{\"ID\":\"x\",\"unknown\":[1,{\"a\":2}]}").id == "x", "unknown fields are skipped");
+        foreach (var bad in new[] { "", "{", "{\"a\":}", "[1,]", "{} x", "\"abc", "{\"a\" 1}", "nul" })
+        {
+            bool threw = false;
+            try { Json.ReadAny(bad); } catch (FormatException) { threw = true; }
+            Check(threw, "refuses broken JSON: " + bad);
+        }
     }
 
     static void PathRewriting()

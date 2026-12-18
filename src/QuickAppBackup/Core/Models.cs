@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text;
-using System.Web.Script.Serialization;
 
 namespace QuickAppBackup.Core
 {
@@ -56,8 +54,8 @@ namespace QuickAppBackup.Core
         /// <summary>Files that couldn't be read completely; never restored.</summary>
         public List<string> Skip { get; set; }
 
-        /// <summary>Absolute source, only while backing up.</summary>
-        [ScriptIgnore] public string Source;
+        /// <summary>Absolute source, only while backing up. A field, so it isn't written to the manifest.</summary>
+        public string Source;
     }
 
     public sealed class BackedUpApp
@@ -71,7 +69,7 @@ namespace QuickAppBackup.Core
         public AppDef Custom { get; set; }
         public List<Part> Parts { get; set; } = new List<Part>();
 
-        [ScriptIgnore] public long Bytes => Parts.Sum(p => p.Bytes);
+        public long Bytes => Parts.Sum(p => p.Bytes);
     }
 
     public sealed class Manifest
@@ -94,45 +92,6 @@ namespace QuickAppBackup.Core
         /// <summary>App id -> export file picked by hand.</summary>
         public Dictionary<string, string> ExportFiles { get; set; } = new Dictionary<string, string>();
         public List<AppDef> CustomApps { get; set; } = new List<AppDef>();
-    }
-
-    public static class Json
-    {
-        static JavaScriptSerializer New() => new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 64 };
-        public static T Read<T>(string text) => New().Deserialize<T>(text.TrimStart('\uFEFF'));
-        public static object ReadAny(string text) => New().DeserializeObject(text.TrimStart('\uFEFF'));
-
-        /// <summary>Serializes with indentation, so people can read and edit the files.</summary>
-        public static string Write(object o)
-        {
-            string s = New().Serialize(o);
-            var sb = new StringBuilder(s.Length * 2);
-            int depth = 0;
-            bool str = false;
-            for (int i = 0; i < s.Length; i++)
-            {
-                char c = s[i];
-                if (str)
-                {
-                    sb.Append(c);
-                    if (c == '\\') sb.Append(s[++i]);
-                    else if (c == '"') str = false;
-                    continue;
-                }
-                if (c == '"') { str = true; sb.Append(c); }
-                else if (c == '{' || c == '[')
-                {
-                    sb.Append(c);
-                    if (i + 1 < s.Length && (s[i + 1] == '}' || s[i + 1] == ']')) sb.Append(s[++i]);
-                    else sb.Append("\r\n").Append(' ', ++depth * 2);
-                }
-                else if (c == '}' || c == ']') sb.Append("\r\n").Append(' ', --depth * 2).Append(c);
-                else if (c == ',') sb.Append(",\r\n").Append(' ', depth * 2);
-                else if (c == ':') sb.Append(": ");
-                else sb.Append(c);
-            }
-            return sb.ToString();
-        }
     }
 
     public static class Fmt
