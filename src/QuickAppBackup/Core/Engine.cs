@@ -641,7 +641,9 @@ namespace QuickAppBackup.Core
                         string f = Directory.GetFiles(staged).Single(), want = Path.Combine(staged, Path.GetFileName(target));
                         if (f != want) File.Move(f, want);
                     }
-                    if (!Tools.CanWrite(dir)) return new AdminStep { Op = "copy", A = staged, B = dir };
+                    // Programs running as administrator load files from ProgramData. Copied as administrator, they get
+                    // that folder's protection; copied as the user, any program could change them afterwards.
+                    if (part.Target.StartsWith("%PROGRAMDATA%", StringComparison.OrdinalIgnoreCase) || !Tools.CanWrite(dir)) return new AdminStep { Op = "copy", A = staged, B = dir };
                     if (part.Replace) Tools.Swap(staged, target); else Tools.CopyDir(staged, dir);
                     break;
 

@@ -30,6 +30,7 @@ namespace QuickAppBackup.Core
                 ["%DESKTOP%"] = Special(Environment.SpecialFolder.DesktopDirectory),
                 ["%DOWNLOADS%"] = Downloads(profile),
                 ["%USERPROFILE%"] = profile,
+                ["%PROGRAMDATA%"] = Special(Environment.SpecialFolder.CommonApplicationData),
                 ["%PROGRAMFILES(X86)%"] = Special(Environment.SpecialFolder.ProgramFilesX86),
                 ["%PROGRAMFILES%"] = pf,
             };

@@ -35,7 +35,7 @@ static class Tests
         {
             ["%APPDATA%"] = P(u, "AppData", "Roaming"), ["%LOCALAPPDATA%"] = P(u, "AppData", "Local"),
             ["%DOCUMENTS%"] = P(u, "Documents"), ["%DESKTOP%"] = P(u, "Desktop"), ["%DOWNLOADS%"] = P(u, "Downloads"),
-            ["%USERPROFILE%"] = u, ["%PROGRAMFILES(X86)%"] = P(root, pc, "PF86"), ["%PROGRAMFILES%"] = P(root, pc, "PF"),
+            ["%USERPROFILE%"] = u, ["%PROGRAMDATA%"] = P(root, pc, "PD"), ["%PROGRAMFILES(X86)%"] = P(root, pc, "PF86"), ["%PROGRAMFILES%"] = P(root, pc, "PF"),
         };
         foreach (var d in f.Values) Directory.CreateDirectory(d);
         Folders.Known = f;
@@ -53,7 +53,7 @@ static class Tests
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles })
+            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps })
             {
                 Console.WriteLine(t.Method.Name);
                 try { t(); } catch (Exception ex) { Check(false, "threw " + ex); }
@@ -340,6 +340,44 @@ static class Tests
         Directory.Delete(Root(), true);
         res = NewEngine().Restore(b.File, new[] { work }, P(root, "safety"), Quiet);
         Check(res.Apps[0].Outcome == Outcome.Failed && res.Apps[0].Problems[0].Contains("open it once"), "asks for the browser first");
+    }
+
+    static void MoreApps()
+    {
+        UsePc("mold", "bob");
+        Put(F("%APPDATA%", "nomacs", "Image Lounge", "settings.ini"), "n");
+        Put(F("%LOCALAPPDATA%", "FlyPhotos", "usersettings.json"), "f");
+        Put(F("%LOCALAPPDATA%", "FlyPhotos", "FlyPhotosCache_sqlite_2.db"), "CACHE");
+        Put(F("%PROGRAMDATA%", "Windhawk", "ModsSource", "mod.wh.cpp"), "src");
+        Put(F("%PROGRAMDATA%", "Windhawk", "Engine", "Mods", "64", "mod_1.dll"), "dll");
+        Put(F("%PROGRAMDATA%", "Windhawk", "Engine", "Symbols", "big.pdb"), "CACHE");
+        Put(F("%APPDATA%", "qBittorrent", "qBittorrent.ini"), "q");
+        Put(F("%LOCALAPPDATA%", "qBittorrent", "BT_backup", "a.fastresume"), "t");
+        Put(F("%LOCALAPPDATA%", "qBittorrent", "GeoDB", "x.mmdb"), "CACHE");
+        Put(F("%APPDATA%", "PotPlayerMini64", "Playlist", "p.dpl"), "p");
+        Put(F("%APPDATA%", "PotPlayerMini64", "WebView2", "x"), "CACHE");
+        Put(F("%APPDATA%", "IDM", "Scheduler", "s"), "i");
+        Put(F("%APPDATA%", "IDM", "DwnlData", "bob", "part"), "CACHE");
+        Put(F("%APPDATA%", "OpenRGB", "OpenRGB.json"), "o");
+        Put(F("%APPDATA%", "OpenRGB", "logs", "l"), "CACHE");
+        string[] files = { "nomacs", "flyphotos", "windhawk", "qbittorrent", "potplayer", "idm", "openrgb" };
+        var e = NewEngine();
+        var plans = Plans(e, files);
+        foreach (var p in plans) p.Parts.RemoveAll(x => x.Kind == "registry"); // don't read this PC's real settings
+        var b = e.Backup(plans, P(root, "more"), Quiet);
+        Check(b.Apps.Count == 7 && b.Apps.All(a => a.Outcome == Outcome.Done), "all seven are saved " + string.Join("; ", b.Apps.SelectMany(a => a.Problems)));
+        using (var z = ZipFile.OpenRead(b.File))
+            Check(!z.Entries.Any(x => { using (var r = new StreamReader(x.Open())) return r.ReadToEnd() == "CACHE"; }), "caches and partial downloads are left out");
+
+        UsePc("mnew", "alice");
+        var res = NewEngine().Restore(b.File, files.Where(f => f != "windhawk").ToList(), P(root, "safety"), Quiet);
+        Check(res.Apps.All(a => a.Outcome == Outcome.Done) && File.ReadAllText(F("%LOCALAPPDATA%", "qBittorrent", "BT_backup", "a.fastresume")) == "t"
+              && File.Exists(F("%LOCALAPPDATA%", "FlyPhotos", "usersettings.json")), "they restore for another user " + string.Join("; ", res.Apps.SelectMany(a => a.Problems)));
+        if (Windows && Admin.IsAdmin)
+        {
+            res = NewEngine().Restore(b.File, new[] { "windhawk" }, P(root, "safety"), Quiet);
+            Check(res.Apps[0].Outcome == Outcome.Done && File.ReadAllText(F("%PROGRAMDATA%", "Windhawk", "Engine", "Mods", "64", "mod_1.dll")) == "dll", "ProgramData is restored by the administrator step");
+        }
     }
 
     static void RegistryAndCustom()

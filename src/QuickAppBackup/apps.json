@@ -123,5 +123,67 @@
       { "kind": "folder", "path": "%APPDATA%\\Desktop Plus\\IndexedDB", "replace": true },
       { "kind": "folder", "path": "%APPDATA%\\Desktop Plus\\Local Storage", "replace": true }
     ]
+  },
+  {
+    "id": "nomacs", "name": "nomacs Image Lounge",
+    "processes": ["nomacs"],
+    "items": [
+      { "kind": "folder", "path": "%APPDATA%\\nomacs\\Image Lounge", "exclude": ["*log.txt"] }
+    ]
+  },
+  {
+    "id": "flyphotos", "name": "FlyPhotos",
+    "exe": "FlyPhotos.exe", "processes": ["FlyPhotos"],
+    "items": [
+      { "kind": "file", "path": "%LOCALAPPDATA%\\FlyPhotos\\usersettings.json" },
+      { "kind": "file", "path": "%INSTALL%\\Data\\usersettings.json" }
+    ]
+  },
+  {
+    "id": "windhawk", "name": "Windhawk",
+    "processes": ["windhawk"],
+    "restoreNote": "Install the same or a newer Windhawk version first, and exit it from its tray icon. If a mod doesn't start, open it and compile or update it.",
+    "items": [
+      { "kind": "registry", "path": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Windhawk" },
+      { "kind": "folder", "path": "%PROGRAMDATA%\\Windhawk\\ModsSource" },
+      { "kind": "folder", "path": "%PROGRAMDATA%\\Windhawk\\Engine\\Mods" },
+      { "kind": "folder", "path": "%PROGRAMDATA%\\Windhawk\\Engine\\ModsWritable\\mod-storage" }
+    ]
+  },
+  {
+    "id": "qbittorrent", "name": "qBittorrent",
+    "processes": ["qbittorrent"],
+    "restoreNote": "Downloaded files aren't included. Keep them at the same paths so your torrents continue where they were.",
+    "items": [
+      { "kind": "folder", "path": "%APPDATA%\\qBittorrent", "exclude": ["lockfile", "*.lock"] },
+      { "kind": "folder", "path": "%LOCALAPPDATA%\\qBittorrent", "exclude": ["logs", "cache", "GeoDB", "__pycache__"] }
+    ]
+  },
+  {
+    "id": "potplayer", "name": "PotPlayer",
+    "exe": "PotPlayerMini64.exe", "processes": ["PotPlayerMini64", "PotPlayer64"],
+    "items": [
+      { "kind": "registry", "path": "HKEY_CURRENT_USER\\Software\\DAUM" },
+      { "kind": "folder", "path": "%APPDATA%\\PotPlayerMini64", "exclude": ["WebView2", "Log", "*.log"] },
+      { "kind": "file", "path": "%INSTALL%\\PotPlayerMini64.ini" },
+      { "kind": "folder", "path": "%INSTALL%\\Skins" }
+    ]
+  },
+  {
+    "id": "idm", "name": "Internet Download Manager",
+    "processes": ["IDMan"],
+    "restoreNote": "Unfinished downloads show in the list but start over, because their partial files aren't included.",
+    "items": [
+      { "kind": "registry", "path": "HKEY_CURRENT_USER\\Software\\DownloadManager" },
+      { "kind": "folder", "path": "%APPDATA%\\IDM", "exclude": ["DwnlData", "idmmzcc*", "*.log"] }
+    ]
+  },
+  {
+    "id": "openrgb", "name": "OpenRGB",
+    "processes": ["OpenRGB"],
+    "restoreNote": "Profiles only apply to the same RGB devices.",
+    "items": [
+      { "kind": "folder", "path": "%APPDATA%\\OpenRGB", "exclude": ["logs"] }
+    ]
   }
 ]

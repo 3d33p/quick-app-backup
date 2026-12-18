@@ -22,6 +22,13 @@ Portable: one `.exe`, nothing to install. It uses the .NET Framework 4.8 that co
 | Winaero Tweaker | Your newest `Winaero*.ini` export | The app has no way to export automatically, so export in it first. Import by hand after restoring |
 | XnConvert | Settings and presets | |
 | GitHub Desktop Plus | Repository list, aliases, groups and preferences | Sign in again after restoring |
+| nomacs | `AppData\Roaming\nomacs\Image Lounge` | |
+| FlyPhotos | `usersettings.json` | Installed and portable versions, not the Microsoft Store one |
+| Windhawk | Mods, their source, settings and stored data | Restoring needs administrator permission. Exit it from its tray icon first |
+| qBittorrent | Settings, torrent list, categories, RSS, search plugins, themes | Not the downloaded files. Keep those at the same paths |
+| PotPlayer | Registry settings or `.ini`, playlists, skins | Files you added to its `Extension` folder aren't included |
+| Internet Download Manager | Settings, categories, download list, scheduler, grabber projects | Partial downloads aren't included. The zip contains your registration details |
+| OpenRGB | Settings, profiles and plugins | |
 
 Use **Add app** for anything else: pick its settings folders, files or registry keys.
 
@@ -37,7 +44,7 @@ Use **Add app** for anything else: pick its settings folders, files or registry 
 - The app's own settings are in `QuickAppBackup.settings.json` next to the exe. Keep them together.
 
 > **The zip isn't encrypted.** It can contain private data, such as your Syncthing key, ShareX upload logins and
-> API keys in Cursor's `mcp.json`. Don't share it or put it somewhere public.
+> API keys in Cursor's `mcp.json`, and your IDM registration. Don't share it or put it somewhere public.
 
 > **Syncthing:** the new PC takes over the old one's identity. Don't run both at the same time.
 
@@ -82,7 +89,7 @@ Add an entry to [`src/QuickAppBackup/apps.json`](src/QuickAppBackup/apps.json):
 | `export` | The newest file you exported from the app by hand | `patterns`, `folders`, `help`, `optional` |
 | `firewall` | Windows Firewall rules | |
 
-Paths can start with `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%`, `%DOCUMENTS%`, `%DESKTOP%`, `%DOWNLOADS%`,
+Paths can start with `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%`, `%DOCUMENTS%`, `%DESKTOP%`, `%DOWNLOADS%`, `%PROGRAMDATA%`,
 `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%` or `%INSTALL%`. `%INSTALL%` is the app's own folder and needs `"exe": "Name.exe"`.
 
 ## Building
