@@ -8,7 +8,7 @@ using System.Text;
 namespace QuickAppBackup.Core
 {
     /// <summary>
-    /// Small JSON reader and writer for this app's own types: text, whole numbers, true/false, lists, string
+    /// Small JSON reader and writer for this app's own types: text, numbers, true/false, lists, string
     /// dictionaries and classes (public properties that can be set). Built in because the .NET Framework one needs
     /// System.Web, which the WPF build can't load, and a package would mean shipping a second file.
     /// </summary>
@@ -41,6 +41,10 @@ namespace QuickAppBackup.Core
                 case bool b: sb.Append(b ? "true" : "false"); break;
                 case int _:
                 case long _: sb.Append(((IFormattable)o).ToString(null, CultureInfo.InvariantCulture)); break;
+                case double f:
+                    string t = f.ToString("R", CultureInfo.InvariantCulture);
+                    sb.Append(t.IndexOfAny(new[] { '.', 'E' }) < 0 ? t + ".0" : t); // stay a fraction when read back
+                    break;
                 case IDictionary d:
                     Block(sb, '{', '}', d.Keys.Cast<object>(), depth, k => { Quote(sb, (string)k); sb.Append(": "); Write(sb, d[k], depth + 1); });
                     break;

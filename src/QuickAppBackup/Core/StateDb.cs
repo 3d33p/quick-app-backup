@@ -85,6 +85,10 @@ namespace QuickAppBackup.Core
             return rows.Count > 0 ? rows[0] : null;
         }
 
+        /// <summary>Reads rows from any SQLite file without changing it.</summary>
+        public static List<string[]> Query(string file, string sql, int columns) =>
+            File.Exists(file) ? With(file, READONLY, db => Run(db, sql, columns)) : new List<string[]>();
+
         /// <summary>Creates the file the same way VS Code does if it doesn't exist yet.</summary>
         public static void Write(string file, string key, string value)
         {

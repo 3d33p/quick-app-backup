@@ -138,6 +138,7 @@ namespace QuickAppBackup
             {
                 case "firewall": return "All inbound and outbound rules (asks for administrator permission)";
                 case "extensions": return "extension list";
+                case BrowserProfiles.Kind: return "Bookmarks, history, settings and extension data. No passwords, cookies or cache";
                 case "vscode-state": return "Favorites, tags and groups";
                 case "registry": return "registry settings";
                 default:
@@ -408,7 +409,7 @@ namespace QuickAppBackup
         async Task RunBackup(List<AppRow> chosen)
         {
             if (!WaitForClosed(() => chosen.Where(r => Engine.BackupBlocked(r.Plan))
-                                           .Select(r => r.Id == "bonjourr" ? r.Name + " (close your browser)" : r.Name).ToList(),
+                                           .Select(r => r.Id == "bonjourr" || r.Id.StartsWith("browser-") ? r.Name + " (close your browser)" : r.Name).ToList(),
                                "These keep their data in a database that can't be copied while they're open:")) return;
             await Work("Backing up...", async log =>
             {
@@ -447,6 +448,9 @@ namespace QuickAppBackup
                 ShowResult(r2, "Restored");
                 if (r2.SafetyFile != null) Log("To go back, restore " + Path.GetFileName(r2.SafetyFile) + ".", "Text", true);
                 StatusText.Text = "Restore finished.";
+                foreach (var page in r2.Apps.Select(a => a.Open).Where(p => p != null))
+                    if (Dialogs.Confirm(this, page.Title, "Some things have to be added again by hand, like extensions. Open the page that lists them now?", "Open", false, "Later"))
+                        Process.Start(new ProcessStartInfo(page.Exe, page.Args) { UseShellExecute = false });
             });
         }
 

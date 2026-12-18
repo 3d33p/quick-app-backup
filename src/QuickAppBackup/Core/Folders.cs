@@ -132,6 +132,8 @@ namespace QuickAppBackup.Core
         {
             if (!Needed || data.LongLength > MaxSize) return data;
             bool utf16 = data.Length > 1 && data[0] == 0xFF && data[1] == 0xFE;
+            // Databases store lengths next to their text, so changing a path inside one would break it.
+            if (!utf16 && Array.IndexOf(data, (byte)0) >= 0) return data;
             // Latin-1 maps every byte to one character and back, so unknown encodings survive untouched.
             string text = utf16 ? Encoding.Unicode.GetString(data) : Latin1.GetString(data);
             string result = Fix(text, s => utf16 ? s : Latin1.GetString(Encoding.UTF8.GetBytes(s)));

@@ -150,6 +150,27 @@ namespace QuickAppBackup.Core
             foreach (var d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
         }
 
+        /// <summary>Replaces a whole folder, putting the old one back if anything goes wrong.</summary>
+        public static void Swap(string from, string target)
+        {
+            string old = target + ".qab-old";
+            if (Directory.Exists(old))
+            {
+                // Left over from a run that was cut off: the old folder is the good one unless the new one is there too.
+                if (Directory.Exists(target)) Directory.Delete(old, true); else Directory.Move(old, target);
+            }
+            bool had = Directory.Exists(target);
+            if (had) Directory.Move(target, old);
+            try { CopyDir(from, target); }
+            catch
+            {
+                TryDeleteDir(target);
+                if (had) Directory.Move(old, target);
+                throw;
+            }
+            TryDeleteDir(old);
+        }
+
         public static void CopyFile(string from, string to)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(to));

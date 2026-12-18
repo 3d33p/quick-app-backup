@@ -11,6 +11,7 @@ Portable: one `.exe`, nothing to install. It uses the .NET Framework 4.8 that co
 | Adobe Photoshop | `AppData\Roaming\Adobe\Adobe Photoshop *` | Without AutoRecover, logs and font caches. Restores to the same Photoshop version |
 | ShareX | `Documents\ShareX` | Settings, hotkeys, uploaders and history. Not screenshots |
 | Bonjourr | The extension's data in Brave, Chrome, Edge or Vivaldi | Close the browser first. Also includes your newest `bonjourr-*.json` export as a fallback |
+| Brave Origin, Brave | Each profile separately: bookmarks, history, preferences, name and look, ad block lists, flags, extension data | See [Brave profiles](#brave-profiles) |
 | Cursor | Settings, keybindings, snippets, profiles, `mcp.json`, rules, commands, agents, skills, extension list | Extensions are reinstalled by name, so you get current versions. Chats aren't included |
 | L13 Projects | Favorites, tags and groups, for Cursor and VS Code separately | Only this extension's entry in `state.vscdb` is read and written |
 | Fan Control | `Configurations` and `Plugins` | Found wherever the portable app is |
@@ -39,6 +40,22 @@ Use **Add app** for anything else: pick its settings folders, files or registry 
 > API keys in Cursor's `mcp.json`. Don't share it or put it somewhere public.
 
 > **Syncthing:** the new PC takes over the old one's identity. Don't run both at the same time.
+
+## Brave profiles
+
+Every profile is its own line, so you can save and restore them one at a time. Close Brave first, including its icon next
+to the clock. On a new PC, install Brave and open it once before restoring.
+
+**Not saved:** passwords, cookies (you sign in to sites again), autofill and cards, Brave Sync, wallets, open tabs, website
+data, installed web apps and caches. Password manager and wallet extensions are listed, but their data isn't copied.
+
+**Needs a few clicks:** Brave ties the list of installed extensions, the home page, startup pages, pinned tabs and search
+engines to the Windows installation, and resets them if they're copied to another one. After a restore you get a page with
+an install link for each extension and the old value of each setting. Open it in the right profile. Extension settings are
+already in place by then.
+
+A profile goes to the profile with the same name. If there isn't one, it gets its old folder or a new one, and other
+profiles aren't touched. The exception is your first profile, which replaces the first profile on the new PC.
 
 ## Adding an app to the built-in list
 

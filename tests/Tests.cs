@@ -53,7 +53,7 @@ static class Tests
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom })
+            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles })
             {
                 Console.WriteLine(t.Method.Name);
                 try { t(); } catch (Exception ex) { Check(false, "threw " + ex); }
@@ -113,6 +113,8 @@ static class Tests
             Is(@"C:\Users\bob", @"C:\Users\newname");
             var odd = new byte[] { 0x80, 0xFF, 0x00, 0xE9, 0x0A };
             Check(fix.Fix(odd).SequenceEqual(odd), "unknown bytes survive");
+            var database = Encoding.ASCII.GetBytes("SQLite format 3\0" + @"C:\Users\bob\Downloads\a.zip");
+            Check(ReferenceEquals(fix.Fix(database), database), "databases are never rewritten");
             var utf16 = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(@"C:\\Users\\bob\\é")).ToArray();
             Check(Encoding.Unicode.GetString(fix.Fix(utf16)).EndsWith(@"C:\\Users\\newname\\é"), "UTF-16 .reg text");
             Check(!new PathFixer(Folders.Known, null, null).Needed, "same PC needs no rewriting");
@@ -265,6 +267,79 @@ static class Tests
         using (var z = ZipFile.Open(future, ZipArchiveMode.Create))
         using (var w = new StreamWriter(z.CreateEntry("manifest.json").Open())) w.Write(Json.Write(m));
         Check(Throws(() => Engine.ReadManifest(future))?.Contains("newer") == true, "newer format is refused");
+    }
+
+    static void BraveProfiles()
+    {
+        const string Ext = "dlnejlppicbjfcfcedcflplfjajinajd", Bitwarden = "nngceckbapebfimnlniiiahkandclblb";
+        string Root() => F("%LOCALAPPDATA%", "BraveSoftware", "Brave-Origin", "User Data");
+        object Dig(string file, params string[] keys) => keys.Aggregate(Json.ReadAny(File.ReadAllText(file)), (o, k) => o is Dictionary<string, object> d && d.TryGetValue(k, out var v) ? v : null);
+
+        UsePc("bold", "bob");
+        Put(P(Root(), "Local State"), "{\"profile\":{\"info_cache\":{\"Default\":{\"name\":\"Personal\",\"gaia_id\":\"g\"},\"Profile 1\":{\"name\":\"Work\",\"avatar_icon\":\"icon7\"}},\"profiles_created\":2}," +
+            "\"brave\":{\"ad_block\":{\"custom_filters\":\"||a.com^\\n||b.com^\"}},\"browser\":{\"enabled_labs_experiments\":[\"flag@1\"]}}");
+        foreach (var d in new[] { "Default", "Profile 1", "System Profile" })
+        {
+            string dir = P(Root(), d);
+            Put(P(dir, "Preferences"), "{\"zoom\":1.0,\"dl\":\"C:\\\\x\",\"account_info\":[\"me\"],\"brave_sync_v2\":{\"seed\":\"s\"},\"brave\":{\"wallet\":{\"k\":1},\"tabs\":{\"vertical\":true}}}");
+            Put(P(dir, "Secure Preferences"), "{\"homepage\":\"https://home.example/\",\"homepage_is_newtabpage\":false,\"extensions\":{\"settings\":{" +
+                "\"" + Ext + "\":{\"location\":1,\"manifest\":{\"name\":\"__MSG_n__\"}},\"" + Bitwarden + "\":{\"location\":1,\"disable_reasons\":[1],\"manifest\":{\"name\":\"Bit<warden>\"}}," +
+                "\"mnojpmjdmbbfmejpflffifhffcmidifd\":{\"location\":5,\"manifest\":{\"name\":\"Built in\"}}}}}");
+            Put(P(dir, "Extensions", Ext, "1.0_0", "manifest.json"), "{\"name\":\"__MSG_n__\",\"default_locale\":\"en\"}");
+            Put(P(dir, "Extensions", Ext, "1.0_0", "_locales", "en", "messages.json"), "{\"N\":{\"message\":\"Bonjourr\"}}");
+            Put(P(dir, "Bookmarks"), "bookmarks of " + d);
+            Put(P(dir, "History"), "history");
+            Put(P(dir, "Login Data"), "PASSWORDS");
+            Put(P(dir, "Network", "Cookies"), "COOKIES");
+            Put(P(dir, "Local Extension Settings", Ext, "1.log"), "ext of " + d);
+            Put(P(dir, "Local Extension Settings", Bitwarden, "1.log"), "VAULT");
+            Put(P(dir, "IndexedDB", "chrome-extension_" + Ext + "_0.indexeddb.leveldb", "1.log"), "idb");
+            Put(P(dir, "IndexedDB", "https_site.com_0.indexeddb.leveldb", "1.log"), "SITE");
+        }
+        var e = NewEngine();
+        var found = e.AllApps().Where(a => a.id.StartsWith("browser-")).ToList();
+        Check(string.Join("|", found.Select(a => a.name)) == "Brave Origin: Personal|Brave Origin: Work", "each profile is listed by name");
+        string work = found[1].id;
+        var b = e.Backup(Plans(e, work), P(root, "brave"), Quiet);
+        Check(b.Apps.Single().Outcome == Outcome.Done, "one profile backs up alone " + string.Join("; ", b.Apps[0].Problems));
+        using (var z = ZipFile.OpenRead(b.File))
+        {
+            string all = string.Join("\n", z.Entries.Select(x => { using (var r = new StreamReader(x.Open())) return x.FullName + " " + r.ReadToEnd(); }));
+            Check(!new[] { "PASSWORDS", "COOKIES", "VAULT", "SITE", "account_info", "brave_sync", "wallet", "of Default" }.Any(all.Contains), "no secrets, site data or other profile in the backup");
+        }
+
+        // New PC: the first profile has the default name, and "Profile 1" is somebody else.
+        UsePc("bnew", "alice");
+        Put(P(Root(), "Local State"), "{\"os_crypt\":{\"k\":\"keep\"},\"brave\":{\"ad_block\":{\"custom_filters\":\"||b.com^\\n||c.com^\"}},\"profile\":{\"info_cache\":{\"Default\":{\"name\":\"Your Brave\"},\"Profile 1\":{\"name\":\"Games\"}},\"profiles_created\":2}}");
+        Put(P(Root(), "Default", "Preferences"), "{}");
+        Put(P(Root(), "Profile 1", "Preferences"), "{}");
+        Put(P(Root(), "Profile 1", "Bookmarks"), "games");
+        var res = NewEngine().Restore(b.File, new[] { work }, P(root, "safety"), Quiet);
+        string p2 = P(Root(), "Profile 2"), ls = P(Root(), "Local State");
+        Check(res.Apps[0].Outcome == Outcome.Done, "profile restores " + string.Join("; ", res.Apps[0].Problems));
+        Check(File.ReadAllText(P(Root(), "Profile 1", "Bookmarks")) == "games", "another profile in the same folder is left alone");
+        Check(File.ReadAllText(P(p2, "Bookmarks")) == "bookmarks of Profile 1" && File.ReadAllText(P(p2, "Local Extension Settings", Ext, "1.log")) == "ext of Profile 1"
+              && Directory.Exists(P(p2, "IndexedDB", "chrome-extension_" + Ext + "_0.indexeddb.leveldb")), "bookmarks and extension data arrive");
+        Check((string)Dig(ls, "profile", "info_cache", "Profile 2", "name") == "Work" && (string)Dig(ls, "profile", "info_cache", "Profile 2", "avatar_icon") == "icon7"
+              && (long)Dig(ls, "profile", "profiles_created") == 3 && (string)Dig(ls, "os_crypt", "k") == "keep", "browser knows the profile, and the rest of its state is kept");
+        Check((string)Dig(ls, "brave", "ad_block", "custom_filters") == "||b.com^\n||c.com^\n||a.com^", "ad block filters are merged");
+        Check(Dig(P(p2, "Preferences"), "zoom") is double && (bool)Dig(P(p2, "Preferences"), "brave", "tabs", "vertical"), "preferences keep their types");
+        string html = File.ReadAllText(Directory.GetFiles(F("%DESKTOP%", "Import by hand")).Single());
+        Check(html.Contains("detail/" + Ext + "\">Bonjourr</a>") && html.Contains("Bit&lt;warden&gt;</a> <small>(was turned off)") && html.Contains("https://home.example/") && !html.Contains("Built in"), "page lists what to add again");
+
+        // Again, over a profile that now has the same name and an encrypted bookmark file.
+        Put(P(p2, "EncryptedBookmarks2"), "enc");
+        Put(P(p2, "Bookmarks"), "newer");
+        Put(P(p2, "Secure Preferences"), "signed");
+        res = NewEngine().Restore(b.File, new[] { work }, P(root, "safety"), Quiet);
+        Check(!Directory.Exists(P(Root(), "Profile 3")) && File.ReadAllText(P(p2, "Bookmarks")) == "bookmarks of Profile 1" && !File.Exists(P(p2, "EncryptedBookmarks2")), "same name goes to the same profile, encrypted copy can't win");
+        Check(File.ReadAllText(P(p2, "Secure Preferences")) == "signed", "the signed file is never touched");
+        NewEngine().Restore(res.SafetyFile, new[] { work }, P(root, "safety"), Quiet);
+        Check(File.ReadAllText(P(p2, "Bookmarks")) == "newer", "undo works for profiles");
+
+        Directory.Delete(Root(), true);
+        res = NewEngine().Restore(b.File, new[] { work }, P(root, "safety"), Quiet);
+        Check(res.Apps[0].Outcome == Outcome.Failed && res.Apps[0].Problems[0].Contains("open it once"), "asks for the browser first");
     }
 
     static void RegistryAndCustom()

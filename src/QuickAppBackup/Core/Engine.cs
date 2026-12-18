@@ -28,10 +28,14 @@ namespace QuickAppBackup.Core
 
     public enum Outcome { Done, Partly, Failed }
 
+    public sealed class OpenPage { public string Title, Exe, Args; }
+
     public sealed class AppResult
     {
         public string Id, Name;
         public bool DidSomething;
+        /// <summary>A page that helps to finish, if there is one.</summary>
+        public OpenPage Open;
         public List<string> Problems = new List<string>();
         public List<string> Notes = new List<string>();
         public Outcome Outcome => Problems.Count == 0 ? Outcome.Done : DidSomething ? Outcome.Partly : Outcome.Failed;
@@ -62,7 +66,7 @@ namespace QuickAppBackup.Core
                 return Json.Read<List<AppDef>>(r.ReadToEnd());
         }
 
-        public List<AppDef> AllApps() => BuiltIn().Concat(settings.CustomApps).ToList();
+        public List<AppDef> AllApps() => BuiltIn().Concat(BrowserProfiles.Find()).Concat(settings.CustomApps).ToList();
 
         // ------------------------------------------------------------------ planning
 
@@ -136,6 +140,11 @@ namespace QuickAppBackup.Core
                         plan.Parts.Add(new Part { Kind = "folder", Source = dir, Target = Folders.Tokenize(dir, null), Replace = true });
                     break;
 
+                case BrowserProfiles.Kind:
+                    if (BrowserProfiles.Exists(path))
+                        plan.Parts.Add(new Part { Kind = item.kind, Source = path, Target = item.path, Key = item.key });
+                    break;
+
                 case "export":
                     var file = FindExport(plan, item);
                     if (file != null)
@@ -206,6 +215,7 @@ namespace QuickAppBackup.Core
                     try { p.Bytes += new FileInfo(Path.Combine(p.Source, f)).Length; } catch { }
                 }
             }
+            else if (p.Kind == BrowserProfiles.Kind) { p.Files = 1; p.Bytes = BrowserProfiles.Size(p.Source); }
             else
             {
                 p.Files = 1;
@@ -261,7 +271,9 @@ namespace QuickAppBackup.Core
             return false;
         }
 
-        public static bool BackupBlocked(Plan plan) => plan.Parts.Any(p => p.Replace && DatabaseInUse(p.Source));
+        public static bool BackupBlocked(Plan plan) => plan.Parts.Any(p =>
+            p.Replace && DatabaseInUse(p.Source) ||
+            p.Kind == BrowserProfiles.Kind && Running(new[] { BrowserProfiles.ProcessOf(p.Target) }).Count > 0);
 
         public List<string> RestoreBlockers(BackedUpApp app)
         {
@@ -378,6 +390,19 @@ namespace QuickAppBackup.Core
                         {
                             r.Problems.Add(rel + ": " + ex.Message);
                         }
+                    break;
+
+                case BrowserProfiles.Kind:
+                    string copy = Path.Combine(temp, Guid.NewGuid().ToString("N"));
+                    BrowserProfiles.Collect(part.Source, copy, r.Problems);
+                    part.Zip = at + "/";
+                    part.Files = 0; part.Bytes = 0;
+                    foreach (var rel in Walk(copy, null))
+                    {
+                        part.Bytes += AddFile(zip, Path.Combine(copy, rel), part.Zip + rel.Replace('\\', '/'), out _);
+                        part.Files++;
+                    }
+                    Tools.TryDeleteDir(copy);
                     break;
 
                 case "registry":
@@ -561,6 +586,13 @@ namespace QuickAppBackup.Core
                 };
                 foreach (var p in a.Parts)
                 {
+                    if (p.Kind == BrowserProfiles.Kind)
+                    {
+                        string dir = BrowserProfiles.TargetDir(p);
+                        if (BrowserProfiles.Exists(dir))
+                            copy.Parts.Add(new Part { Kind = p.Kind, Source = dir, Target = Folders.Tokenize(dir, null), Key = BrowserProfiles.NameOf(dir) });
+                        continue;
+                    }
                     string path = Folders.Expand(p.Target, installs[a.Id]);
                     bool exists = p.Kind == "folder" ? Directory.Exists(path) :
                                   p.Kind == "file" ? File.Exists(path) :
@@ -610,7 +642,12 @@ namespace QuickAppBackup.Core
                         if (f != want) File.Move(f, want);
                     }
                     if (!Tools.CanWrite(dir)) return new AdminStep { Op = "copy", A = staged, B = dir };
-                    if (part.Replace) Swap(staged, target); else Tools.CopyDir(staged, dir);
+                    if (part.Replace) Tools.Swap(staged, target); else Tools.CopyDir(staged, dir);
+                    break;
+
+                case BrowserProfiles.Kind:
+                    Extract(zip, part, staged, fixer);
+                    BrowserProfiles.Restore(part, staged, r);
                     break;
 
                 case "registry":
@@ -677,27 +714,6 @@ namespace QuickAppBackup.Core
                 }
                 File.SetLastWriteTime(file, e.LastWriteTime.DateTime);
             }
-        }
-
-        /// <summary>Replaces a whole folder, putting the old one back if anything goes wrong.</summary>
-        static void Swap(string from, string target)
-        {
-            string old = target + ".qab-old";
-            if (Directory.Exists(old))
-            {
-                // Left over from a run that was cut off: the old folder is the good one unless the new one is there too.
-                if (Directory.Exists(target)) Directory.Delete(old, true); else Directory.Move(old, target);
-            }
-            bool had = Directory.Exists(target);
-            if (had) Directory.Move(target, old);
-            try { Tools.CopyDir(from, target); }
-            catch
-            {
-                Tools.TryDeleteDir(target);
-                if (had) Directory.Move(old, target);
-                throw;
-            }
-            Tools.TryDeleteDir(old);
         }
 
         // ------------------------------------------------------------------ editor extensions
