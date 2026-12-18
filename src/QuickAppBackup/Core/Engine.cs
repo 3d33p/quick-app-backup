@@ -28,6 +28,14 @@ namespace QuickAppBackup.Core
 
     public enum Outcome { Done, Partly, Failed }
 
+    /// <summary>The newest backup that has an app in it.</summary>
+    public sealed class BackupInfo
+    {
+        public string File, Machine;
+        public DateTime Created;
+        public long Bytes;
+    }
+
     public sealed class OpenPage { public string Title, Exe, Args; }
 
     public sealed class AppResult
@@ -247,6 +255,62 @@ namespace QuickAppBackup.Core
                     else if (e.Name != "LOCK") yield return r;
                 }
             }
+        }
+
+        // ------------------------------------------------------------------ details for the list
+
+        /// <summary>Folders and registry keys an app's settings are in, starting with where it's installed. Folders inside another one are left out.</summary>
+        public static List<string> Locations(Plan plan) =>
+            Locations(plan.Parts.Select(p => new KeyValuePair<Part, string>(p, p.Source ?? p.Target)), plan.InstallDir);
+
+        /// <summary>Where a saved app would go on this PC. A part is missing if its app isn't installed yet.</summary>
+        public List<string> RestoreLocations(BackedUpApp app)
+        {
+            string install = InstallDirForRestore(app);
+            return Locations(app.Parts.Where(p => p.Kind != "export").Select(p => new KeyValuePair<Part, string>(p,
+                p.Kind == BrowserProfiles.Kind ? BrowserProfiles.TargetDir(p) :
+                p.Kind == "registry" ? p.Target : Folders.Expand(p.Target, install))), install);
+        }
+
+        static List<string> Locations(IEnumerable<KeyValuePair<Part, string>> parts, string install)
+        {
+            var dirs = new List<string>();
+            if (!string.IsNullOrEmpty(install)) dirs.Add(install);
+            foreach (var kv in parts)
+            {
+                var p = kv.Key;
+                if (string.IsNullOrEmpty(kv.Value) || p.Optional) continue;
+                bool file = p.Kind == "file" || p.Kind == "export" || p.Kind == "extensions" || p.Kind == "vscode-state";
+                dirs.Add(file ? Path.GetDirectoryName(kv.Value) : kv.Value);
+            }
+            return dirs.Where((d, i) => !dirs.Where((o, n) => n != i && Folders.Inside(d, o) && (o.Length < d.Length || n < i)).Any()).ToList();
+        }
+
+        static readonly Dictionary<string, Manifest> manifests = new Dictionary<string, Manifest>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>App id -> its newest backup in a folder. Files that can't be read are skipped.</summary>
+        public static Dictionary<string, BackupInfo> LastBackups(string folder)
+        {
+            var last = new Dictionary<string, BackupInfo>();
+            FileInfo[] files;
+            try { files = new DirectoryInfo(folder).GetFiles(FilePrefix + "*.zip"); } catch { return last; }
+            foreach (var f in files)
+            {
+                Manifest m;
+                string key = f.FullName + "|" + f.Length + "|" + f.LastWriteTimeUtc.Ticks;
+                lock (manifests)
+                    if (!manifests.TryGetValue(key, out m))
+                    {
+                        try { m = ReadManifest(f.FullName); } catch { m = null; }
+                        manifests[key] = m;
+                    }
+                if (m == null || !DateTime.TryParseExact(m.Created, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var made)) continue;
+                foreach (var a in m.Apps)
+                    // The date has no seconds, so the file's time decides between two from the same minute.
+                    if (!last.TryGetValue(a.Id, out var seen) || made > seen.Created || made == seen.Created && f.LastWriteTimeUtc > File.GetLastWriteTimeUtc(seen.File))
+                        last[a.Id] = new BackupInfo { File = f.FullName, Machine = m.Machine, Created = made, Bytes = a.Bytes };
+            }
+            return last;
         }
 
         // ------------------------------------------------------------------ what's in the way
@@ -577,7 +641,7 @@ namespace QuickAppBackup.Core
             finally { Tools.TryDeleteDir(temp); }
         }
 
-        string InstallDirForRestore(BackedUpApp app)
+        public string InstallDirForRestore(BackedUpApp app)
         {
             var dir = InstallDirFor(app.Id, app.Exe, InInstall(app.Parts.Select(p => p.Target)));
             // A portable app on another drive is usually still where it was.

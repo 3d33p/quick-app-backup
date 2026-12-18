@@ -54,7 +54,7 @@ static class Tests
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, Firefox, FolderGuess })
+            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, Firefox, FolderGuess, ListDetails })
             {
                 Console.WriteLine(t.Method.Name);
                 try { t(); } catch (Exception ex) { Check(false, "threw " + ex); }
@@ -407,6 +407,34 @@ static class Tests
         Check(Read(P(dir, "places.sqlite")) == "places" && !File.Exists(P(dir, "places.sqlite-journal")) && !File.Exists(P(dir, "extensions", "added@x.xpi")) && Read(P(dir, "logins.json")) == "mine" && Read(Ff("profiles.ini")) == before, "over the same profile, saved passwords stay");
         NewEngine().Restore(res.SafetyFile, new[] { "browser-firefox" }, P(root, "safety"), Quiet);
         Check(Read(P(dir, "places.sqlite")) == "newer" && Read(P(dir, "extensions", "added@x.xpi")) == "added", "undo works for Firefox");
+    }
+
+    static void ListDetails()
+    {
+        var s = new Settings();
+        FillOldPc(s);
+        var e = NewEngine(s);
+        string folder = P(root, "details");
+        Check(Engine.LastBackups(folder).Count == 0, "no backup folder yet is fine");
+        var xn = Plans(e, "xnconvert").Single();
+        Check(Engine.Locations(xn).SequenceEqual(new[] { s.InstallDirs["xnconvert"], F("%APPDATA%", "XnConvert") }), "install folder first, then the rest " + string.Join(" | ", Engine.Locations(xn)));
+        Check(Engine.Locations(Plans(e, "l13-cursor").Single()).Single() == F("%APPDATA%", "Cursor", "User", "globalStorage"), "a file shows its folder");
+        var nested = new Plan { Parts = { new Part { Kind = "file", Source = P(root, "a", "x.ini") }, new Part { Kind = "folder", Source = P(root, "a", "b") }, new Part { Kind = "folder", Source = P(root, "ab") }, new Part { Kind = "file", Source = P(root, "a", "y.ini") } } };
+        Check(Engine.Locations(nested).SequenceEqual(new[] { P(root, "a"), P(root, "ab") }), "no repeats or folders inside others");
+
+        var first = e.Backup(Plans(e, "sharex", "xnconvert"), folder, Quiet);
+        var second = e.Backup(Plans(e, "sharex"), folder, Quiet);
+        File.SetLastWriteTimeUtc(second.File, File.GetLastWriteTimeUtc(first.File).AddSeconds(5));
+        File.WriteAllText(P(folder, Engine.FilePrefix + "broken.zip"), "not a zip");
+        var last = Engine.LastBackups(folder);
+        Check(last.Count == 2 && last["sharex"].File == second.File && last["xnconvert"].File == first.File && last["sharex"].Bytes > 0, "newest backup of each app, broken files skipped");
+        File.Delete(second.File);
+        Check(Engine.LastBackups(folder)["sharex"].File == first.File, "deleted backups are forgotten");
+
+        var saved = Engine.ReadManifest(first.File).Apps.Single(a => a.Id == "xnconvert");
+        UsePc("details-new", "alice");
+        saved.InstallDir = P(root, "gone");
+        Check(NewEngine().RestoreLocations(saved).SequenceEqual(new[] { F("%APPDATA%", "XnConvert") }), "restore shows this PC's folders");
     }
 
     static void FolderGuess()

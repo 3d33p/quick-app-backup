@@ -26,10 +26,28 @@ namespace QuickAppBackup
         /// <summary>"", "Warning" or "Danger": the color of Detail.</summary>
         public string Level { get; set; } = "";
         public string Size { get; set; }
+        public string Location { get; set; } = "";
+        public string LocationTip { get; set; }
+        public string Backup { get; set; } = "";
+        public string BackupTip { get; set; }
         public bool Available { get; set; }
         public AppDef Def;
         public Plan Plan;
         public BackedUpApp Saved;
+
+        public void SetLocations(List<string> all)
+        {
+            if (all.Count == 0) return;
+            Location = string.Join("   |   ", all);
+            LocationTip = string.Join("\r\n", all);
+        }
+
+        public void SetBackup(BackupInfo b)
+        {
+            if (b == null) { Backup = Available ? "Not backed up yet" : ""; return; }
+            Backup = $"Backed up {b.Created:d MMM yyyy, HH:mm}";
+            BackupTip = $"{b.File}\r\n{Fmt.Size(b.Bytes)}, made on {b.Machine}";
+        }
 
         public bool Checked
         {
@@ -58,6 +76,7 @@ namespace QuickAppBackup
         {
             engine = new Engine(settings);
             InitializeComponent();
+            FitToScreen();
             ThemeManager.Attach(this);
             AppList.ItemsSource = rows;
             PreviewKeyDown += async (s, e) => { if (e.Key == Key.F5) { e.Handled = true; await Reload(); } };
@@ -70,9 +89,19 @@ namespace QuickAppBackup
             };
         }
 
+        /// <summary>The default size is for a large monitor, so make it smaller on one where it doesn't fit. Windows opens on the one with the mouse.</summary>
+        void FitToScreen()
+        {
+            double scale = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width / SystemParameters.PrimaryScreenWidth;
+            var area = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
+            Width = Math.Max(MinWidth, Math.Min(Width, area.Width / scale - 40));
+            Height = Math.Max(MinHeight, Math.Min(Height, area.Height / scale - 40));
+        }
+
         // ------------------------------------------------------------------ loading
 
-        async Task Reload()
+        /// <param name="status">Shown at the bottom afterwards, instead of how many apps were found.</param>
+        async Task Reload(string status = null)
         {
             if (busy) return;
             string keep = Selected?.Id;
@@ -87,7 +116,7 @@ namespace QuickAppBackup
                     rows.Add(r);
                 }
                 AppList.SelectedItem = rows.FirstOrDefault(r => r.Id == keep);
-                StatusText.Text = Restoring ? "" : $"{rows.Count(r => r.Available)} of {rows.Count} apps found on this PC.";
+                StatusText.Text = status ?? (Restoring ? "" : $"{rows.Count(r => r.Available)} of {rows.Count} apps found on this PC.");
             }
             catch (Exception ex)
             {
@@ -101,10 +130,12 @@ namespace QuickAppBackup
         {
             var apps = engine.AllApps();
             var list = new AppRow[apps.Count];
+            var last = Engine.LastBackups(settings.BackupFolder);
             Parallel.For(0, apps.Count, i =>
             {
                 try { list[i] = BackupRow(engine.MakePlan(apps[i])); }
                 catch (Exception ex) { list[i] = new AppRow { Id = apps[i].id, Name = apps[i].name, Def = apps[i], Detail = ex.Message, Level = "Danger" }; }
+                list[i].SetBackup(last.TryGetValue(apps[i].id, out var b) ? b : null);
             });
             return list.ToList();
         }
@@ -116,6 +147,7 @@ namespace QuickAppBackup
                 Id = plan.App.id, Name = plan.App.name, Def = plan.App, Plan = plan, Available = plan.Found,
                 Size = plan.Found && plan.Bytes > 0 ? Fmt.Size(plan.Bytes) : "",
             };
+            row.SetLocations(Engine.Locations(plan));
             row.Checked = plan.Found && !settings.Unticked.Contains(row.Id);
             if (plan.NeedsExport != null)
             {
@@ -158,7 +190,12 @@ namespace QuickAppBackup
             string file = restoreFile;
             var m = await Task.Run(() => Engine.ReadManifest(file));
             SideInfo.Text = $"Made on {m.Machine}, {m.Created}.";
-            return m.Apps.Select(a => new AppRow
+            var where = await Task.Run(() => m.Apps.AsParallel().AsOrdered().Select(a => new
+            {
+                Dirs = engine.RestoreLocations(a),
+                Missing = a.Parts.Any(p => p.Target != null && p.Target.StartsWith(Folders.Install, StringComparison.OrdinalIgnoreCase)) && engine.InstallDirForRestore(a) == null,
+            }).ToList());
+            var list = m.Apps.Select(a => new AppRow
             {
                 Id = a.Id, Name = a.Name, Saved = a, Available = true,
                 // The firewall import replaces every rule, so it has to be a deliberate choice.
@@ -166,6 +203,16 @@ namespace QuickAppBackup
                 Detail = string.IsNullOrEmpty(a.RestoreNote) ? string.Join(", ", a.Parts.Where(p => p.Kind != "export" || a.Parts.Count == 1).Select(Short).Distinct()) : a.RestoreNote,
                 Size = Fmt.Size(a.Bytes),
             }).ToList();
+            for (int i = 0; i < list.Count; i++)
+            {
+                list[i].SetLocations(where[i].Dirs);
+                if (where[i].Missing)
+                {
+                    list[i].Detail = $"{list[i].Name} wasn't found on this PC. Install it first, or use Set folder.";
+                    list[i].Level = "Warning";
+                }
+            }
+            return list;
         }
 
         string NewestBackup()
@@ -373,7 +420,7 @@ namespace QuickAppBackup
                 if (d == null) return;
                 settings.BackupFolder = d;
                 Save();
-                UpdateUi();
+                await Reload();
             }
         }
 
@@ -423,6 +470,7 @@ namespace QuickAppBackup
                 StatusText.Text = $"Saved {Path.GetFileName(r2.File)} ({Fmt.Size(new FileInfo(r2.File).Length)})";
                 restoreFile = null; // the Restore tab shows the newest one
             });
+            await Reload(StatusText.Text);
         }
 
         async Task RunRestore(List<AppRow> chosen)

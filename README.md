@@ -42,7 +42,8 @@ Use **Add app** for anything else: pick its settings folders, files or registry 
 - Your current settings are saved to a `BeforeRestore_*.zip` first. Restore that file to undo. If it can't be made, nothing is changed.
 - Firewall rules are saved to `FirewallBeforeRestore_*.wfw` instead. Import that in Windows Defender Firewall with Advanced Security to undo.
 - If your user name or an app's folder is different on the new PC, paths inside config files are updated.
-- The app's own settings are in `QuickAppBackup.settings.json` next to the exe. Keep them together.
+- The app's own settings are in `.quick-app-backup.json` next to the exe. Keep them together.
+- The list shows where each app keeps its settings and when it was last backed up to the chosen folder. Point at either one for details.
 
 > **The zip isn't encrypted.** It can contain private data, such as your Syncthing key, ShareX upload logins and
 > API keys in Cursor's `mcp.json`, and your IDM registration. Don't share it or put it somewhere public.
