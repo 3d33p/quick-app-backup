@@ -38,11 +38,14 @@ namespace QuickAppBackup.Core
             return left;
         }
 
-        static bool IsRunning(string name)
+        /// <summary>Programs whose Windows service has the same name. It doesn't touch the settings, and never closes.</summary>
+        static readonly string[] HasService = { "Everything" };
+
+        public static bool IsRunning(string name)
         {
-            var ps = Process.GetProcessesByName(name);
+            var ps = HasService.Contains(name, StringComparer.OrdinalIgnoreCase) ? Mine(name) : Process.GetProcessesByName(name).ToList();
             foreach (var p in ps) p.Dispose();
-            return ps.Length > 0;
+            return ps.Count > 0;
         }
 
         /// <summary>Only from this user's session, so services are left alone.</summary>

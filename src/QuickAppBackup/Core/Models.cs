@@ -20,6 +20,8 @@ namespace QuickAppBackup.Core
         public List<string> folders { get; set; }
         public string help { get; set; }
         public bool optional { get; set; }
+        /// <summary>The folder can hold private SSH keys. See SshKeys.cs.</summary>
+        public bool keys { get; set; }
     }
 
     public sealed class AppDef
@@ -31,6 +33,8 @@ namespace QuickAppBackup.Core
         /// <summary>Programs that must be closed before restoring.</summary>
         public List<string> processes { get; set; }
         public string restoreNote { get; set; }
+        /// <summary>Its programs must be closed before backing up too, because their database can't be copied while it's open.</summary>
+        public bool closeFirst { get; set; }
         public bool custom { get; set; }
         public List<ItemDef> items { get; set; }
     }
@@ -92,6 +96,8 @@ namespace QuickAppBackup.Core
     {
         public string BackupFolder { get; set; }
         public List<string> Unticked { get; set; } = new List<string>();
+        /// <summary>The user agreed to save private keys that have no passphrase.</summary>
+        public bool SaveOpenKeys { get; set; }
         /// <summary>App id -> folder picked by hand.</summary>
         public Dictionary<string, string> InstallDirs { get; set; } = new Dictionary<string, string>();
         /// <summary>App id -> export file picked by hand.</summary>

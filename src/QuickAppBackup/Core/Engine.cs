@@ -23,6 +23,8 @@ namespace QuickAppBackup.Core
         public string NeedsExport;
         /// <summary>When the export file that would be used was made.</summary>
         public DateTime? ExportDate;
+        /// <summary>Private keys that anyone with the backup could use.</summary>
+        public List<string> OpenKeys = new List<string>();
         public bool Found => Parts.Count > 0;
     }
 
@@ -121,11 +123,12 @@ namespace QuickAppBackup.Core
                             Kind = "folder", Source = dir, Target = Folders.Tokenize(dir, plan.InstallDir),
                             Exclude = item.exclude, Replace = item.replace,
                         });
+                    if (item.keys && Directory.Exists(path)) plan.OpenKeys.AddRange(SshKeys.Unprotected(path, item.exclude));
                     break;
 
                 case "file":
-                    if (path != null && File.Exists(path))
-                        plan.Parts.Add(new Part { Kind = "file", Source = path, Target = Folders.Tokenize(path, plan.InstallDir) });
+                    foreach (var f in MatchFiles(path, item.exclude))
+                        plan.Parts.Add(new Part { Kind = "file", Source = f, Target = Folders.Tokenize(f, plan.InstallDir) });
                     break;
 
                 case "registry":
@@ -185,6 +188,18 @@ namespace QuickAppBackup.Core
             string parent = Path.GetDirectoryName(path);
             return Directory.Exists(parent)
                 ? Directory.GetDirectories(parent).Where(d => Folders.Wild(Path.GetFileName(d), name)).ToArray()
+                : new string[0];
+        }
+
+        /// <summary>The same for file names.</summary>
+        static IEnumerable<string> MatchFiles(string path, List<string> exclude)
+        {
+            if (path == null) return new string[0];
+            string name = Path.GetFileName(path), parent = Path.GetDirectoryName(path);
+            if (name.IndexOfAny(new[] { '*', '?' }) < 0) return File.Exists(path) ? new[] { path } : new string[0];
+            return Directory.Exists(parent)
+                ? Directory.GetFiles(parent).Where(f => Folders.Wild(Path.GetFileName(f), name) && !Folders.Excluded(Path.GetFileName(f), exclude))
+                    .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray()
                 : new string[0];
         }
 
@@ -353,17 +368,8 @@ namespace QuickAppBackup.Core
         // ------------------------------------------------------------------ what's in the way
 
         /// <summary>Names of programs that should be closed first.</summary>
-        public static List<string> Running(IEnumerable<string> processes)
-        {
-            var names = new List<string>();
-            foreach (var n in (processes ?? new string[0]).Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                var ps = Process.GetProcessesByName(n);
-                if (ps.Length > 0) names.Add(n);
-                foreach (var p in ps) p.Dispose();
-            }
-            return names;
-        }
+        public static List<string> Running(IEnumerable<string> processes) =>
+            (processes ?? new string[0]).Distinct(StringComparer.OrdinalIgnoreCase).Where(AppCloser.IsRunning).ToList();
 
         /// <summary>Chromium databases hold a LOCK file open while their program runs; a copy taken then can be broken.</summary>
         public static bool DatabaseInUse(string dir)
@@ -379,7 +385,7 @@ namespace QuickAppBackup.Core
             return false;
         }
 
-        public static bool BackupBlocked(Plan plan) => plan.Parts.Any(p =>
+        public static bool BackupBlocked(Plan plan) => plan.App.closeFirst && Running(plan.App.processes).Count > 0 || plan.Parts.Any(p =>
             p.Replace && DatabaseInUse(p.Source) ||
             p.Kind == BrowserProfiles.Kind && Running(new[] { BrowserProfiles.ProcessOf(p.Target) }).Count > 0 ||
             p.Kind == FirefoxProfile.Kind && Running(new[] { "firefox" }).Count > 0);

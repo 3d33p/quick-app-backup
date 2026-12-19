@@ -12,19 +12,25 @@ Portable: one `.exe`, nothing to install. It uses the .NET Framework 4.8 that co
 | Bonjourr | The extension's data in Brave, Chrome, Edge or Vivaldi | Close the browser first. Also includes your newest `bonjourr-*.json` export as a fallback |
 | Brave Origin, Brave | Each profile separately: bookmarks, history, preferences, name and look, ad block lists, flags, extension data | See [Brave profiles](#brave-profiles) |
 | Cursor | Settings, keybindings, snippets, profiles, `mcp.json`, rules, commands, agents, skills, extension list | Extensions are reinstalled by name, so you get current versions. Chats aren't included |
+| Everything | `Everything.ini`, bookmarks, filters, search and run history | Installed and portable versions. The index isn't saved; it's built again |
 | Fan Control | `Configurations` and `Plugins` | Found wherever the portable app is |
 | Firefox | The profile Firefox opens by default, including extensions, their data and search engines | See [Firefox](#firefox) |
 | FlyPhotos | `usersettings.json` | Installed and portable versions, not the Microsoft Store one |
+| Git settings | `.gitconfig` (name, email, aliases), global ignore and attributes files, `.config\git` | [No sign-ins](#ssh-keys-and-git) |
 | GitHub Desktop Plus | Repository list, aliases, groups and preferences | Sign in again after restoring |
 | Internet Download Manager | Settings, categories, download list, scheduler, grabber projects | Partial downloads aren't included. The zip contains your registration details |
 | L13 Projects | Favorites, tags and groups, for Cursor and VS Code separately | Only this extension's entry in `state.vscdb` is read and written |
+| MediaMonkey 5 and 2024 | Library, playlists, settings, add-ons | Close it first. Not the music files or thumbnails. Keep the files at the same paths |
 | MSI Afterburner, RivaTuner | `Profiles` | Restoring needs administrator permission |
 | nomacs | `AppData\Roaming\nomacs\Image Lounge` | |
 | OpenRGB | Settings, profiles and plugins | |
 | PotPlayer | Registry settings or `.ini`, playlists, skins | Files you added to its `Extension` folder aren't included |
 | qBittorrent | Settings, torrent list, categories, RSS, search plugins, themes | Not the downloaded files. Keep those at the same paths |
 | ShareX | `Documents\ShareX` | Settings, hotkeys, uploaders and history. Not screenshots |
+| SSH keys | `.ssh`: keys, `config`, `known_hosts` | See [SSH keys and Git](#ssh-keys-and-git) |
 | Syncthing, SyncTrayzor | Config, device identity and keys | The index is left out on purpose; Syncthing rebuilds it |
+| tinyMediaManager | `data`: settings, movie and TV show databases, license | Close it first. Portable and installed versions. Not the artwork cache or your own export templates |
+| UniGetUI | Settings, ignored updates, install options, package lists saved in `Documents\UniGetUI` | Without caches, history and its GitHub sign-in |
 | Winaero Tweaker | Your newest `Winaero*.ini` export | The app has no way to export automatically, so export in it first. Import by hand after restoring |
 | Windhawk | Mods, their source, settings and stored data | Restoring needs administrator permission. Exit it from its tray icon first |
 | Windows Firewall | All rules | Needs administrator permission. Restoring replaces every rule, so it's unticked by default |
@@ -49,7 +55,7 @@ The **Restore** tab takes the newest backup of each app, even if they're in diff
 - The app's own settings are in `.quick-app-backup.json` next to the exe. Keep them together.
 - The list shows where each app keeps its settings and when it was last backed up to the chosen folder. Point at either one for details.
 
-> **The zip isn't encrypted.** It can contain private data, such as your Syncthing key, ShareX upload logins and
+> **The zip isn't encrypted.** It can contain private data, such as SSH keys, your Syncthing key, ShareX upload logins and
 > API keys in Cursor's `mcp.json`, and your IDM registration. Don't share it or put it somewhere public.
 
 > **Syncthing:** the new PC takes over the old one's identity. Don't run both at the same time.
@@ -115,6 +121,19 @@ Sync, open and pinned tabs, website data and caches. Password manager and wallet
 
 The Microsoft Store version of Firefox keeps its profile somewhere else and isn't supported.
 
+## SSH keys and Git
+
+Private keys are saved as they are. If one has no passphrase, anyone who can open the backup can use it. So the app names
+those keys, leaves **SSH keys** unticked, and asks you once before saving them. Keys with a passphrase are saved like
+anything else. To add one, run `ssh-keygen -p -f <path of the key>`. A `BeforeRestore_*.zip` made while restoring SSH keys
+contains the keys that were on that PC.
+
+Keys inside WSL aren't included, and neither are keys that only exist in the Windows `ssh-agent`.
+
+**Git sign-ins aren't saved.** Windows keeps them encrypted for your Windows account on this installation. Taking them along
+would mean writing working logins into the zip as plain text, while signing in again takes one browser window. The plain
+text `.git-credentials` file is left out for the same reason.
+
 ## Adding an app to the built-in list
 
 Add an entry to [`src/QuickAppBackup/apps.json`](src/QuickAppBackup/apps.json):
@@ -131,8 +150,8 @@ Add an entry to [`src/QuickAppBackup/apps.json`](src/QuickAppBackup/apps.json):
 
 | Kind | Saves | Fields |
 | --- | --- | --- |
-| `folder` | A folder. `*` works in its last name | `path`, `exclude`, `replace` (swap the whole folder instead of merging; needed for databases) |
-| `file` | One file | `path` |
+| `folder` | A folder. `*` works in its last name | `path`, `exclude`, `replace` (swap the whole folder instead of merging; needed for databases), `keys` (look for unprotected SSH keys) |
+| `file` | One file. `*` works in its name | `path`, `exclude` |
 | `registry` | A key and everything below it | `path` |
 | `extensions` | Extension list of a VS Code based editor | `path` to its `extensions.json`, `cli` |
 | `vscode-state` | What one extension stored in `state.vscdb` | `path`, `key` (`publisher.name`) |
@@ -142,6 +161,9 @@ Add an entry to [`src/QuickAppBackup/apps.json`](src/QuickAppBackup/apps.json):
 
 Paths can start with `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%`, `%DOCUMENTS%`, `%DESKTOP%`, `%DOWNLOADS%`, `%PROGRAMDATA%`,
 `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%` or `%INSTALL%`. `%INSTALL%` is the app's own folder and needs `"exe": "Name.exe"`.
+
+Add `"closeFirst": true` to an app whose programs must be closed for backing up too, because their database can't be copied
+while it's open.
 
 ## Building
 

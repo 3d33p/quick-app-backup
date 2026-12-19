@@ -222,13 +222,18 @@ namespace QuickAppBackup
                 Size = plan.Found && plan.Bytes > 0 ? Fmt.Size(plan.Bytes) : "",
             };
             row.SetLocations(Engine.Locations(plan));
-            row.Checked = plan.Found && !settings.Unticked.Contains(row.Id);
+            row.Checked = plan.Found && !settings.Unticked.Contains(row.Id) && (plan.OpenKeys.Count == 0 || settings.SaveOpenKeys);
             if (plan.NeedsExport != null)
             {
                 row.Detail = $"Needs a file only the app can make. In {row.Name}, use {plan.NeedsExport}, save to Documents, then refresh.";
                 row.Level = "Warning";
             }
             else if (!plan.Found) row.Detail = plan.App.exe != null && plan.InstallDir == null ? "Not found. Use Set folder if it's installed." : "Nothing to save on this PC.";
+            else if (plan.OpenKeys.Count > 0)
+            {
+                row.Detail = "Includes private keys without a passphrase: " + string.Join(", ", plan.OpenKeys);
+                if (!settings.SaveOpenKeys) row.Level = "Warning";
+            }
             else if (plan.Parts.All(p => p.Kind == "export"))
             {
                 row.Detail = $"{Path.GetFileName(plan.Parts[0].Source)}, exported {plan.ExportDate:d MMM yyyy}. Export again if you've changed things since.";
@@ -356,7 +361,7 @@ namespace QuickAppBackup
             if (hidden > 0) BtnGo.Content += $" ({hidden} hidden by the search)";
             BtnCleanUp.Visibility = vis;
             BtnUndo.Visibility = restore && engine.UndoFile != null ? Visibility.Visible : Visibility.Collapsed;
-            if (!restore) SideInfo.Text = "Everything goes into one zip file. It can contain private data such as your Syncthing key and ShareX logins, so keep it somewhere safe.";
+            if (!restore) SideInfo.Text = "Everything goes into one zip file. It can contain private data such as SSH keys, your Syncthing key and ShareX logins, so keep it somewhere safe.";
             SideWarning.Text = !restore && OnSystemDrive(settings.BackupFolder)
                 ? "This folder is on your Windows drive. A clean install will erase it, so copy the backup somewhere else or change the folder." : "";
 
@@ -402,7 +407,7 @@ namespace QuickAppBackup
             BtnTipRestore.Visibility = !Restoring && newer + both > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        bool Suggested(AppRow r) => r.Available && (Restoring ? r.SuggestRestore && r.Saved.Parts.All(p => p.Kind != "firewall") : r.SuggestBackup);
+        bool Suggested(AppRow r) => r.Available && (Restoring ? r.SuggestRestore && r.Saved.Parts.All(p => p.Kind != "firewall") : r.SuggestBackup && (r.Plan.OpenKeys.Count == 0 || settings.SaveOpenKeys));
 
         void TipSelect_Click(object sender, RoutedEventArgs e)
         {
@@ -685,6 +690,16 @@ namespace QuickAppBackup
             if (older.Count > 0 && !Dialogs.Confirm(this, "A backup is newer",
                 $"There's a backup with settings that aren't on this PC for: {string.Join(", ", older)}.\r\n\r\n" +
                 "Backing up now makes this PC's settings the newest. The other backup isn't deleted, but you'd have to pick its file by hand to restore it.", "Back up anyway", true)) return;
+            var open = chosen.SelectMany(r => r.Plan.OpenKeys).ToList();
+            if (open.Count > 0 && !settings.SaveOpenKeys)
+            {
+                if (!Dialogs.Confirm(this, "Private keys without a passphrase",
+                    $"These SSH keys have no passphrase:\r\n\r\n{string.Join("\r\n", open)}\r\n\r\n" +
+                    $"The backup isn't encrypted, so anyone who can open it can use them to sign in as you. It's saved to {settings.BackupFolder}. Think twice if that folder is synced to the cloud or shared.\r\n\r\n" +
+                    "To protect a key first, run ssh-keygen -p -f with the path of the key and choose a passphrase. You won't be asked this again.", "Save them anyway", true)) return;
+                settings.SaveOpenKeys = true;
+                Save();
+            }
             if (!await WaitForClosed(() => chosen.SelectMany(r => Engine.BackupBlockers(r.Plan)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                                "These keep their data in a database that can't be copied while they're open:")) return;
             await Work("Backing up...", async log =>

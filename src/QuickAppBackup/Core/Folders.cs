@@ -126,7 +126,8 @@ namespace QuickAppBackup.Core
 
         public bool Needed => map.Count > 0;
 
-        public static bool IsText(string path) => TextTypes.Contains(Path.GetExtension(path).ToLowerInvariant());
+        public static bool IsText(string path) => TextTypes.Contains(Path.GetExtension(path).ToLowerInvariant()) ||
+            Path.GetFileName(path).StartsWith(".git", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Returns the same array if nothing changed.</summary>
         public byte[] Fix(byte[] data)

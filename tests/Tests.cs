@@ -54,7 +54,7 @@ static class Tests
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, Firefox, FolderGuess, ListDetails, Comparing, CleaningUp, WhatChanged, ClosingApps })
+            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, MediaAndKeys, Firefox, FolderGuess, ListDetails, Comparing, CleaningUp, WhatChanged, ClosingApps })
             {
                 Console.WriteLine(t.Method.Name);
                 try { t(); } catch (Exception ex) { Check(false, "threw " + ex); }
@@ -645,6 +645,72 @@ static class Tests
             res = NewEngine().Restore(b.File, new[] { "windhawk" }, P(root, "safety"), Quiet);
             Check(res.Apps[0].Outcome == Outcome.Done && File.ReadAllText(F("%PROGRAMDATA%", "Windhawk", "Engine", "Mods", "64", "mod_1.dll")) == "dll", "ProgramData is restored by the administrator step");
         }
+    }
+
+    static string OpenSshKey(string cipher, string type = "ssh-ed25519")
+    {
+        byte[] Str(string s) => new byte[] { 0, 0, 0, (byte)s.Length }.Concat(Encoding.ASCII.GetBytes(s)).ToArray();
+        var data = Encoding.ASCII.GetBytes("openssh-key-v1\0").Concat(Str(cipher)).Concat(Str(cipher == "none" ? "none" : "bcrypt")).Concat(Str(type)).ToArray();
+        return "-----BEGIN OPENSSH PRIVATE KEY-----\n" + Convert.ToBase64String(data, Base64FormattingOptions.InsertLineBreaks) + "\n-----END OPENSSH PRIVATE KEY-----\n";
+    }
+
+    static void MediaAndKeys()
+    {
+        Check(SshKeys.IsUnprotected(OpenSshKey("none")) && !SshKeys.IsUnprotected(OpenSshKey("aes256-ctr")), "knows if an OpenSSH key has a passphrase");
+        Check(!SshKeys.IsUnprotected(OpenSshKey("none", "sk-ssh-ed25519@openssh.com")), "hardware keys are fine");
+        Check(SshKeys.IsUnprotected("-----BEGIN RSA PRIVATE KEY-----\nMII\n") && !SshKeys.IsUnprotected("-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n")
+              && !SshKeys.IsUnprotected("-----BEGIN ENCRYPTED PRIVATE KEY-----\nMII\n"), "and older formats");
+        Check(SshKeys.IsUnprotected("PuTTY-User-Key-File-3: ssh-ed25519\r\nEncryption: none\r\n") && !SshKeys.IsUnprotected("PuTTY-User-Key-File-3: ssh-ed25519\r\nEncryption: aes256-cbc\r\n"), "and PuTTY's");
+        Check(!SshKeys.IsUnprotected("ssh-ed25519 AAAA me@pc") && !SshKeys.IsUnprotected(""), "public keys aren't private");
+
+        UsePc("kold", "bob");
+        string tmm = P(root, "kold", "Apps", "TMM"), every = P(root, "kold", "Apps", "Everything");
+        Put(F("%APPDATA%", "MediaMonkey5", "MM5.DB"), "library");
+        Put(F("%APPDATA%", "MediaMonkey5", "MediaMonkey.ini"), "ini");
+        Put(F("%APPDATA%", "MediaMonkey5", "Thumbs", "62", "t.jpg"), "CACHE");
+        Put(F("%APPDATA%", "MediaMonkey5", "MM_20261213211617.zip"), "CACHE");
+        Put(P(tmm, "data", "movies.db"), "movies");
+        Put(P(tmm, "cache", "image", "a.jpg"), "CACHE");
+        Put(P(every, "Everything.ini"), "e");
+        Put(P(every, "Run History.csv"), "r");
+        foreach (var f in new[] { "Everything.backup.ini", "Run History.backup.csv", "Everything.db", "Session.json" }) Put(P(every, f), "CACHE");
+        Put(F("%LOCALAPPDATA%", "UniGetUI", "Configuration", "IgnoredPackageUpdates.json"), "u");
+        Put(F("%LOCALAPPDATA%", "UniGetUI", "Configuration", "TelemetryClientToken"), "CACHE");
+        Put(F("%LOCALAPPDATA%", "UniGetUI", "CachedMetadata", "x"), "CACHE");
+        string ssh = F("%USERPROFILE%", ".ssh");
+        Put(P(ssh, "id_open"), OpenSshKey("none"));
+        Put(P(ssh, "id_safe"), OpenSshKey("aes256-ctr"));
+        Put(P(ssh, "id_open.pub"), "ssh-ed25519 AAAA");
+        Put(F("%USERPROFILE%", ".gitconfig"), "[core]\n\texcludesfile = " + @"C:\Users\bob\.gitignore_global" + "\n");
+        Put(F("%USERPROFILE%", ".gitignore_global"), "g");
+        Put(F("%USERPROFILE%", ".git-credentials"), "CACHE");
+        Put(F("%USERPROFILE%", ".config", "git", "credentials"), "CACHE");
+
+        string[] ids = { "mediamonkey", "tinymediamanager", "everything", "unigetui", "ssh", "git" };
+        var s = new Settings { InstallDirs = { ["tinymediamanager"] = tmm, ["everything"] = every } };
+        var e = NewEngine(s);
+        var plans = Plans(e, ids);
+        Check(plans.Single(p => p.App.id == "ssh").OpenKeys.SequenceEqual(new[] { "id_open" }), "names the key without a passphrase");
+        Check(plans.Where(p => p.App.id != "ssh").All(p => p.OpenKeys.Count == 0), "and nothing else");
+        var b = e.Backup(plans, P(root, "keys"), Quiet);
+        Check(b.Apps.Count == 6 && b.Apps.All(a => a.Outcome == Outcome.Done), "all six are saved " + string.Join("; ", b.Apps.SelectMany(a => a.Problems)));
+        using (var z = ZipFile.OpenRead(b.File))
+            Check(!z.Entries.Any(x => { using (var r = new StreamReader(x.Open())) return r.ReadToEnd() == "CACHE"; }), "without caches, old copies and sign-ins");
+
+        var info = Engine.LastBackups(P(root, "keys"));
+        Put(P(ssh, "id_open"), OpenSshKey("none", "ssh-rsa"));
+        Put(F("%USERPROFILE%", ".gitconfig"), "[url \"https://bob:hunter2@example.com/\"]\n");
+        var lines = Engine.Changes(Plans(e, "ssh").Single(), info["ssh"]).Concat(Engine.Changes(Plans(e, "git").Single(), info["git"])).SelectMany(c => c.Lines).ToList();
+        Check(lines.Count == 2 && lines[0] == "A private key (hidden)" && !lines[1].Contains("hunter2"), "differences never show a key or login " + string.Join(" / ", lines));
+
+        UsePc("knew", "alice");
+        string tmm2 = P(root, "knew", "Tools", "TMM"), every2 = P(root, "knew", "Tools", "Everything");
+        Directory.CreateDirectory(tmm2); Directory.CreateDirectory(every2);
+        var res = NewEngine(new Settings { InstallDirs = { ["tinymediamanager"] = tmm2, ["everything"] = every2 } }).Restore(b.File, ids, P(root, "safety"), Quiet);
+        Check(res.Apps.Count == 6 && res.Apps.All(a => a.Outcome == Outcome.Done), "they restore on another PC " + string.Join("; ", res.Apps.SelectMany(a => a.Problems)));
+        Check(File.ReadAllText(P(tmm2, "data", "movies.db")) == "movies" && File.ReadAllText(P(every2, "Run History.csv")) == "r"
+              && File.ReadAllText(F("%USERPROFILE%", ".ssh", "id_open")) == OpenSshKey("none") && File.Exists(F("%USERPROFILE%", ".gitignore_global")), "to the right places, keys unchanged");
+        Check(PathFixer.IsText(F("%USERPROFILE%", ".gitconfig")) && PathFixer.IsText(".gitconfig-work"), "paths in .gitconfig are adjusted");
     }
 
     static void RegistryAndCustom()

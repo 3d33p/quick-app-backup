@@ -185,5 +185,67 @@
     "items": [
       { "kind": "folder", "path": "%APPDATA%\\OpenRGB", "exclude": ["logs"] }
     ]
+  },
+  {
+    "id": "mediamonkey", "name": "MediaMonkey",
+    "processes": ["MediaMonkey", "MediaMonkeyEngine"], "closeFirst": true,
+    "restoreNote": "Music files aren't included. Keep them at the same paths, or use MediaMonkey's option to locate moved files. Thumbnails are made again.",
+    "items": [
+      { "kind": "folder", "path": "%APPDATA%\\MediaMonkey5",
+        "exclude": ["Thumbs", "VideoThumbnails", "MM_*.zip", "precompiledLess*", "*.bck"] }
+    ]
+  },
+  {
+    "id": "tinymediamanager", "name": "tinyMediaManager",
+    "exe": "tinyMediaManager.exe", "processes": ["tinyMediaManager"], "closeFirst": true,
+    "restoreNote": "Keep your movies and shows at the same paths. Artwork in the cache is loaded again.",
+    "items": [
+      { "kind": "folder", "path": "%INSTALL%\\data" },
+      { "kind": "file", "path": "%INSTALL%\\launcher-extra.yml" },
+      { "kind": "folder", "path": "%APPDATA%\\tinyMediaManager\\data" },
+      { "kind": "file", "path": "%APPDATA%\\tinyMediaManager\\launcher-extra.yml" }
+    ]
+  },
+  {
+    "id": "everything", "name": "Everything",
+    "exe": "Everything.exe", "processes": ["Everything"],
+    "restoreNote": "The index is built again on first start. If drive letters changed, check Tools > Options > Indexes.",
+    "items": [
+      { "kind": "file", "path": "%INSTALL%\\Everything*.ini", "exclude": ["*.backup.*"] },
+      { "kind": "file", "path": "%INSTALL%\\*.csv", "exclude": ["*.backup.*"] },
+      { "kind": "file", "path": "%APPDATA%\\Everything\\Everything*.ini", "exclude": ["*.backup.*"] },
+      { "kind": "file", "path": "%APPDATA%\\Everything\\*.csv", "exclude": ["*.backup.*"] }
+    ]
+  },
+  {
+    "id": "unigetui", "name": "UniGetUI",
+    "processes": ["UniGetUI"],
+    "restoreNote": "If you use UniGetUI's cloud backup, sign in to GitHub again.",
+    "items": [
+      { "kind": "folder", "path": "%LOCALAPPDATA%\\UniGetUI\\Configuration",
+        "exclude": ["IpcApiEndpoints", "OperationHistory*", "WinGet*.json", "MaintenanceTask*", "MaintenanceSchedules.invalid",
+                    "KnownLocalBackupNames.json", "TelemetryClientToken", "CurrentSessionToken", "Pending*Shortcuts.json",
+                    "LastKnownBuildNumber", "WindowGeometry"] },
+      { "kind": "folder", "path": "%LOCALAPPDATA%\\UniGetUI\\InstallationOptions" },
+      { "kind": "folder", "path": "%DOCUMENTS%\\UniGetUI" }
+    ]
+  },
+  {
+    "id": "ssh", "name": "SSH keys",
+    "restoreNote": "Keys with the same name on this PC are replaced.",
+    "items": [
+      { "kind": "folder", "path": "%USERPROFILE%\\.ssh", "keys": true, "exclude": ["known_hosts.old", "*.lock"] }
+    ]
+  },
+  {
+    "id": "git", "name": "Git settings",
+    "restoreNote": "Sign-ins aren't included. Git asks for them again the first time you push.",
+    "items": [
+      { "kind": "file", "path": "%USERPROFILE%\\.gitconfig*", "exclude": ["*.lock"] },
+      { "kind": "file", "path": "%USERPROFILE%\\.gitignore*" },
+      { "kind": "file", "path": "%USERPROFILE%\\.gitattributes*" },
+      { "kind": "file", "path": "%USERPROFILE%\\.gitmessage*" },
+      { "kind": "folder", "path": "%USERPROFILE%\\.config\\git", "exclude": ["credentials", "*.lock"] }
+    ]
   }
 ]

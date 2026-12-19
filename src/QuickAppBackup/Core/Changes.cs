@@ -144,7 +144,8 @@ namespace QuickAppBackup.Core
                     using (var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     using (var ms = new MemoryStream()) { f.CopyTo(ms); now = ms.ToArray(); }
                     if (now.SequenceEqual(old)) return;
-                    if (Array.IndexOf(now, (byte)0) < 0 || now.Length > 1 && now[0] == 0xFF && now[1] == 0xFE) change.Lines = NewLines(Text(old), Text(now));
+                    if (Array.IndexOf(now, (byte)0) < 0 || now.Length > 1 && now[0] == 0xFF && now[1] == 0xFE)
+                        change.Lines = SshKeys.IsPrivateKey(Text(now)) || SshKeys.IsPrivateKey(Text(old)) ? new List<string> { "A private key (hidden)" } : NewLines(Text(old), Text(now));
                 }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { change.Lines.Add("Can't be read right now."); }
@@ -194,7 +195,8 @@ namespace QuickAppBackup.Core
         /// <summary>The window may end up in a screenshot, so logins aren't shown.</summary>
         static string Hide(string line)
         {
-            var m = Regex.Match(line, @"^(.*?(passw|token|secret|api_?key|serial|credential|cookie)[^=:>]*[=:>])", RegexOptions.IgnoreCase);
+            line = Regex.Replace(line, @"(://)[^/\s@]+@", "$1(hidden)@"); // a login inside an address
+            var m = Regex.Match(line, @"^(.*?(passw|token|secret|api_?key|serial|credential|cookie|extraheader)[^=:>]*[=:>])", RegexOptions.IgnoreCase);
             return m.Success ? m.Value + " (hidden)" : line;
         }
 
