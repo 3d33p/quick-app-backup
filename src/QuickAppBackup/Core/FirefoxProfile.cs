@@ -126,6 +126,10 @@ namespace QuickAppBackup.Core
             return ids;
         }
 
+        /// <summary>Everything that would be copied, as relative paths.</summary>
+        public static IEnumerable<string> AllFiles(string dir) =>
+            Files(dir).Concat(new[] { "prefs.js" }).Concat(Dirs(dir).SelectMany(d => Engine.Walk(Path.Combine(dir, d), null).Select(f => Path.Combine(d, f))));
+
         public static long Size(string dir)
         {
             long total = new FileInfo(Path.Combine(dir, "prefs.js")).Length + Files(dir).Sum(f => new FileInfo(Path.Combine(dir, f)).Length);

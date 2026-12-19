@@ -101,7 +101,12 @@ namespace QuickAppBackup.Core
             }
             if (v is Dictionary<string, object> d)
             {
-                if (t == typeof(Dictionary<string, string>)) return d.ToDictionary(k => k.Key, k => (string)Convert(k.Value, typeof(string)));
+                if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(Dictionary<,>))
+                {
+                    var map = (IDictionary)Activator.CreateInstance(t);
+                    foreach (var kv in d) map[kv.Key] = Convert(kv.Value, t.GetGenericArguments()[1]);
+                    return map;
+                }
                 if (t.IsClass && t != typeof(string) && !typeof(IEnumerable).IsAssignableFrom(t))
                 {
                     object o = Activator.CreateInstance(t);

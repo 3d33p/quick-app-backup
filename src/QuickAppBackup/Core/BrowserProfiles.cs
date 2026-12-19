@@ -65,10 +65,12 @@ namespace QuickAppBackup.Core
             {
                 string root = Folders.Expand(b.UserData, null);
                 if (root == null || !Directory.Exists(root)) continue;
+                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var p in Profiles(root))
                     list.Add(new AppDef
                     {
-                        id = "browser-" + b.Id + "-" + Regex.Replace(p.Key, @"\W", "-").ToLowerInvariant(),
+                        // By name, like restoring: the same profile can be in another folder on another PC.
+                        id = "browser-" + b.Id + "-" + Regex.Replace(names.Add(p.Value) ? p.Value : p.Value + " " + p.Key, @"\W", "-").ToLowerInvariant(),
                         name = b.Name + ": " + p.Value,
                         restoreNote = "Extensions and a few protected settings have to be added again. You get a page with links for that.",
                         items = new List<ItemDef> { new ItemDef { kind = Kind, path = b.UserData + "\\" + p.Key, key = p.Value } },
@@ -120,6 +122,11 @@ namespace QuickAppBackup.Core
                     if (m.Success && !Secret.Contains(m.Groups[1].Value)) yield return Path.Combine("IndexedDB", Path.GetFileName(e));
                 }
         }
+
+        /// <summary>Everything that would be copied, as relative paths.</summary>
+        public static IEnumerable<string> AllFiles(string dir) =>
+            Files(dir).Concat(new[] { "Preferences" }).Concat(Dirs(dir).SelectMany(d => Engine.Walk(Path.Combine(dir, d), null)
+                .Where(f => !Regex.IsMatch(Path.GetFileName(f), @"^(LOG(\.old)?|CURRENT|MANIFEST-.*)$")).Select(f => Path.Combine(d, f))));
 
         public static long Size(string dir)
         {

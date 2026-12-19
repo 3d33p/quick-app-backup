@@ -54,7 +54,7 @@ static class Tests
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, Firefox, FolderGuess, ListDetails })
+            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, Firefox, FolderGuess, ListDetails, Comparing })
             {
                 Console.WriteLine(t.Method.Name);
                 try { t(); } catch (Exception ex) { Check(false, "threw " + ex); }
@@ -407,6 +407,85 @@ static class Tests
         Check(Read(P(dir, "places.sqlite")) == "places" && !File.Exists(P(dir, "places.sqlite-journal")) && !File.Exists(P(dir, "extensions", "added@x.xpi")) && Read(P(dir, "logins.json")) == "mine" && Read(Ff("profiles.ini")) == before, "over the same profile, saved passwords stay");
         NewEngine().Restore(res.SafetyFile, new[] { "browser-firefox" }, P(root, "safety"), Quiet);
         Check(Read(P(dir, "places.sqlite")) == "newer" && Read(P(dir, "extensions", "added@x.xpi")) == "added", "undo works for Firefox");
+    }
+
+    static void Comparing()
+    {
+        string folder = P(root, "compare");
+        Settings sa = new Settings(), sb = new Settings();
+        SyncState State(Settings s, string id)
+        {
+            var e = NewEngine(s);
+            BackupInfo Get(bool mine) => Engine.LastBackups(folder, mine).TryGetValue(id, out var b) ? b : null;
+            return e.Compare(e.MakePlan(e.AllApps().Single(a => a.id == id)), Get(false), Get(true));
+        }
+        void Is(Settings s, string id, SyncState want, string what) { var got = State(s, id); Check(got == want, what + (got == want ? "" : ": " + got)); }
+        void Save(Settings s, params string[] ids) { System.Threading.Thread.Sleep(20); NewEngine(s).Backup(Plans(NewEngine(s), ids), folder, Quiet); }
+        void A() { UsePc("cmpA", "bob"); Engine.WindowsId = "AAAA"; }
+        void B() { UsePc("cmpB", "alice"); Engine.WindowsId = "BBBB"; }
+        string Hotkeys() => F("%DOCUMENTS%", "ShareX", "HotkeysConfig.json");
+        try
+        {
+            A();
+            Put(Hotkeys(), "mine");
+            Put(F("%APPDATA%", "nomacs", "Image Lounge", "settings.ini"), "n");
+            Put(F("%DOCUMENTS%", "Winaero Tweaker.ini"), "w");
+            Put(F("%APPDATA%", "Desktop Plus", "IndexedDB", "db", "000005.ldb"), "repos");
+            Put(F("%APPDATA%", "Desktop Plus", "IndexedDB", "db", "LOG"), "1");
+            Is(sa, "sharex", SyncState.NotBackedUp, "nothing saved yet");
+            Is(sa, "potplayer", SyncState.Nothing, "app that isn't here and has no backup");
+            Save(sa, "sharex", "nomacs", "winaero", "desktop-plus");
+            Is(sa, "sharex", SyncState.Same, "up to date after a backup");
+            File.SetLastWriteTimeUtc(Hotkeys(), DateTime.UtcNow.AddHours(1));
+            Put(F("%APPDATA%", "Desktop Plus", "IndexedDB", "db", "LOG"), "2");
+            Is(sa, "sharex", SyncState.Same, "a new date with the same content isn't a change");
+            Is(sa, "desktop-plus", SyncState.Same, "starting an app isn't a change to its database");
+            Put(Hotkeys(), "mine 2");
+            Is(sa, "sharex", SyncState.PcNewer, "edited here: back up");
+            Save(sa, "sharex");
+
+            // Clean install: the default settings are newer than the backup, but worth less.
+            B();
+            Put(Hotkeys(), "defaults");
+            File.SetLastWriteTimeUtc(Hotkeys(), DateTime.UtcNow.AddDays(1));
+            Is(sb, "sharex", SyncState.BackupNewer, "fresh defaults don't win over the backup");
+            Is(sb, "nomacs", SyncState.Missing, "app without settings can be restored");
+            var last = Engine.LastBackups(folder);
+            Check(last["sharex"].File != last["nomacs"].File, "newest backups are in different files");
+            var files = new[] { "sharex", "nomacs", "winaero" }.ToDictionary(i => i, i => last[i].File);
+            var r = NewEngine(sb).Restore(files, P(root, "safety"), Quiet);
+            Check(r.Apps.Count == 3 && r.Apps.All(a => a.Outcome == Outcome.Done) && File.ReadAllText(Hotkeys()) == "mine 2", "restores from several files at once " + string.Join("; ", r.Apps.SelectMany(a => a.Problems)));
+            sb = Json.Read<Settings>(Json.Write(sb));
+            Is(sb, "sharex", SyncState.Same, "up to date after a restore, also after a restart");
+            Is(sb, "winaero", SyncState.Same, "an export to import by hand counts as restored");
+            Put(Hotkeys(), "from B");
+            Is(sb, "sharex", SyncState.PcNewer, "edited after the restore: back up");
+            Save(sb, "sharex");
+            Is(sb, "sharex", SyncState.Same, "and up to date again");
+
+            A();
+            Is(sa, "sharex", SyncState.BackupNewer, "the other PC made a newer backup: restore");
+            Put(Hotkeys(), "from A");
+            Is(sa, "sharex", SyncState.Conflict, "changed on both PCs");
+            Save(sa, "sharex");
+            Is(sa, "sharex", SyncState.Same, "choosing this PC settles it");
+            B();
+            Is(sb, "sharex", SyncState.BackupNewer, "and the other PC is told");
+
+            // A backup from before fingerprints.
+            A();
+            string old = P(root, "compare-old"), zip = NewEngine(sa).Backup(Plans(NewEngine(sa), "sharex"), old, Quiet).File;
+            var m = Engine.ReadManifest(zip);
+            using (var z = ZipFile.Open(zip, ZipArchiveMode.Update))
+            {
+                m.Apps[0].Fingerprint = null;
+                z.GetEntry("manifest.json").Delete();
+                using (var w = new StreamWriter(z.CreateEntry("manifest.json").Open())) w.Write(Json.Write(m));
+            }
+            folder = old;
+            Is(sa, "sharex", SyncState.NoFingerprint, "old backups ask for a new one");
+        }
+        finally { Engine.WindowsId = null; }
     }
 
     static void ListDetails()

@@ -32,8 +32,14 @@ namespace QuickAppBackup.Core
     public sealed class BackupInfo
     {
         public string File, Machine;
-        public DateTime Created;
+        public DateTime Created, TimeUtc;
         public long Bytes;
+        /// <summary>Identifies the backup, wherever its file is.</summary>
+        public string Key;
+        public string Fingerprint;
+        /// <summary>Made on this Windows installation.</summary>
+        public bool Mine;
+        public BackedUpApp App;
     }
 
     public sealed class OpenPage { public string Title, Exe, Args; }
@@ -56,7 +62,7 @@ namespace QuickAppBackup.Core
         public List<AppResult> Apps = new List<AppResult>();
     }
 
-    public sealed class Engine
+    public sealed partial class Engine
     {
         public const string FilePrefix = "AppBackup_";
         public const string SafetyPrefix = "BeforeRestore_";
@@ -237,7 +243,7 @@ namespace QuickAppBackup.Core
         }
 
         /// <summary>Relative paths of all files. Skips links, excluded names and LevelDB's LOCK files.</summary>
-        static IEnumerable<string> Walk(string root, List<string> exclude)
+        public static IEnumerable<string> Walk(string root, List<string> exclude)
         {
             root = Tools.Long(root);
             var todo = new Stack<string>();
@@ -289,7 +295,8 @@ namespace QuickAppBackup.Core
         static readonly Dictionary<string, Manifest> manifests = new Dictionary<string, Manifest>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>App id -> its newest backup in a folder. Files that can't be read are skipped.</summary>
-        public static Dictionary<string, BackupInfo> LastBackups(string folder)
+        /// <param name="mineOnly">Only backups made on this Windows installation.</param>
+        public static Dictionary<string, BackupInfo> LastBackups(string folder, bool mineOnly = false)
         {
             var last = new Dictionary<string, BackupInfo>();
             FileInfo[] files;
@@ -304,14 +311,27 @@ namespace QuickAppBackup.Core
                         try { m = ReadManifest(f.FullName); } catch { m = null; }
                         manifests[key] = m;
                     }
-                if (m == null || !DateTime.TryParseExact(m.Created, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var made)) continue;
-                foreach (var a in m.Apps)
-                    // The date has no seconds, so the file's time decides between two from the same minute.
-                    if (!last.TryGetValue(a.Id, out var seen) || made > seen.Created || made == seen.Created && f.LastWriteTimeUtc > File.GetLastWriteTimeUtc(seen.File))
-                        last[a.Id] = new BackupInfo { File = f.FullName, Machine = m.Machine, Created = made, Bytes = a.Bytes };
+                if (m == null) continue;
+                foreach (var b in Infos(m, f.FullName))
+                    if ((b.Mine || !mineOnly) && (!last.TryGetValue(b.App.Id, out var seen) || b.TimeUtc > seen.TimeUtc)) last[b.App.Id] = b;
             }
             return last;
         }
+
+        /// <summary>Every app in one backup.</summary>
+        public static List<BackupInfo> Infos(Manifest m, string file)
+        {
+            if (!DateTime.TryParseExact(m.Created, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var made)) made = File.GetLastWriteTime(file);
+            var utc = Utc(m.CreatedUtc);
+            if (utc == DateTime.MinValue) utc = made.ToUniversalTime();
+            bool mine = IsMine(m, utc);
+            return m.Apps.Select(a => new BackupInfo
+            {
+                File = file, Machine = m.Machine, Created = made, TimeUtc = utc, Bytes = a.Bytes, Key = KeyOf(m), Fingerprint = a.Fingerprint, Mine = mine, App = a,
+            }).ToList();
+        }
+
+        static string KeyOf(Manifest m) => m.Machine + "|" + (m.CreatedUtc ?? m.Created);
 
         // ------------------------------------------------------------------ what's in the way
 
@@ -363,6 +383,8 @@ namespace QuickAppBackup.Core
             {
                 Id = p.App.id, Name = p.App.name, Exe = p.App.exe, Processes = p.App.processes, RestoreNote = p.App.restoreNote,
                 InstallDir = p.InstallDir, Custom = p.App.custom ? p.App : null, Parts = p.Parts,
+                // Before reading the files: a change while saving then shows as changed, instead of being missed.
+                Fingerprint = Fingerprint(p),
             }).ToList();
             return WriteZip(apps, folder, FilePrefix, log);
         }
@@ -395,7 +417,9 @@ namespace QuickAppBackup.Core
                     var manifest = new Manifest
                     {
                         Created = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+                        CreatedUtc = Utc(DateTime.UtcNow),
                         Machine = Environment.MachineName,
+                        Windows = WindowsId,
                         Folders = new Dictionary<string, string>(Folders.Known),
                     };
                     foreach (var app in apps)
@@ -419,6 +443,7 @@ namespace QuickAppBackup.Core
                             catch (Exception ex) { r.Problems.Add(Describe(part) + ": " + ex.Message); }
                         }
                         app.Parts = saved;
+                        if (r.Problems.Count > 0) app.Fingerprint = null;
                         if (saved.Count > 0) manifest.Apps.Add(app);
                         result.Apps.Add(r);
                     }
@@ -587,58 +612,74 @@ namespace QuickAppBackup.Core
         /// Restores the given apps. The current settings of those apps are saved to a BeforeRestore_ backup first;
         /// if that fails, nothing is changed.
         /// </summary>
-        public RunResult Restore(string file, ICollection<string> ids, string safetyFolder, Action<string> log)
+        public RunResult Restore(string file, ICollection<string> ids, string safetyFolder, Action<string> log) =>
+            Restore(ids.ToDictionary(i => i, i => file), safetyFolder, log);
+
+        /// <param name="files">App id -> backup to take it from.</param>
+        public RunResult Restore(IDictionary<string, string> files, string safetyFolder, Action<string> log)
         {
             string temp = Tools.NewTempDir();
+            var zips = new Dictionary<string, ZipArchive>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 Directory.CreateDirectory(safetyFolder);
-                using (var zip = ZipFile.OpenRead(file))
+                var manifests = new Dictionary<string, Manifest>(StringComparer.OrdinalIgnoreCase);
+                foreach (var f in files.Values.Distinct(StringComparer.OrdinalIgnoreCase))
                 {
-                    var manifest = ReadManifest(zip);
-                    var apps = manifest.Apps.Where(a => ids.Contains(a.Id)).ToList();
-                    var result = new RunResult { File = file };
-                    var installs = apps.ToDictionary(a => a.Id, InstallDirForRestore);
+                    zips[f] = ZipFile.OpenRead(f);
+                    manifests[f] = ReadManifest(zips[f]);
+                }
+                var apps = files.SelectMany(f => manifests[f.Value].Apps.Where(a => a.Id == f.Key)).ToList();
+                var result = new RunResult();
+                var installs = apps.ToDictionary(a => a.Id, InstallDirForRestore);
 
-                    result.SafetyFile = SaveCurrent(apps, installs, safetyFolder, log);
+                result.SafetyFile = SaveCurrent(apps, installs, safetyFolder, log);
 
-                    var admin = new List<AdminStep>();
-                    var adminOwner = new List<AppResult>();
-                    foreach (var app in apps)
-                    {
-                        log("Restoring " + app.Name + "...");
-                        var r = new AppResult { Id = app.Id, Name = app.Name };
-                        var fixer = new PathFixer(manifest.Folders, app.InstallDir, installs[app.Id]);
-                        foreach (var part in app.Parts)
-                            try
-                            {
-                                var step = RestorePart(zip, app, part, installs[app.Id], fixer, temp, safetyFolder, r, log);
-                                if (step != null) { admin.Add(step); adminOwner.Add(r); }
-                            }
-                            catch (Exception ex) { r.Problems.Add(Describe(part) + ": " + ex.Message); }
-                        result.Apps.Add(r);
-                    }
-
-                    if (admin.Count > 0)
-                    {
-                        log("Waiting for administrator permission...");
-                        Admin.Run(admin);
-                        for (int i = 0; i < admin.Count; i++)
+                var admin = new List<AdminStep>();
+                var adminOwner = new List<AppResult>();
+                foreach (var app in apps)
+                {
+                    log("Restoring " + app.Name + "...");
+                    var r = new AppResult { Id = app.Id, Name = app.Name };
+                    var fixer = new PathFixer(manifests[files[app.Id]].Folders, app.InstallDir, installs[app.Id]);
+                    foreach (var part in app.Parts)
+                        try
                         {
-                            if (admin[i].Error != null) adminOwner[i].Problems.Add(admin[i].Error);
-                            else
-                            {
-                                adminOwner[i].DidSomething = true;
-                                if (admin[i].Op == "fw-import") adminOwner[i].Notes.Add("Your previous rules are in " + admin[i].B);
-                            }
+                            var step = RestorePart(zips[files[app.Id]], app, part, installs[app.Id], fixer, temp, safetyFolder, r, log);
+                            if (step != null) { admin.Add(step); adminOwner.Add(r); }
+                        }
+                        catch (Exception ex) { r.Problems.Add(Describe(part) + ": " + ex.Message); }
+                    result.Apps.Add(r);
+                }
+
+                if (admin.Count > 0)
+                {
+                    log("Waiting for administrator permission...");
+                    Admin.Run(admin);
+                    for (int i = 0; i < admin.Count; i++)
+                    {
+                        if (admin[i].Error != null) adminOwner[i].Problems.Add(admin[i].Error);
+                        else
+                        {
+                            adminOwner[i].DidSomething = true;
+                            if (admin[i].Op == "fw-import") adminOwner[i].Notes.Add("Your previous rules are in " + admin[i].B);
                         }
                     }
-                    foreach (var app in apps)
-                        if (!string.IsNullOrEmpty(app.RestoreNote)) result.Apps.First(a => a.Id == app.Id).Notes.Add(app.RestoreNote);
-                    return result;
                 }
+                log("Finishing...");
+                foreach (var app in apps)
+                {
+                    var r = result.Apps.First(a => a.Id == app.Id);
+                    if (!string.IsNullOrEmpty(app.RestoreNote)) r.Notes.Add(app.RestoreNote);
+                    if (r.Outcome == Outcome.Done) RememberRestore(app, KeyOf(manifests[files[app.Id]]));
+                }
+                return result;
             }
-            finally { Tools.TryDeleteDir(temp); }
+            finally
+            {
+                foreach (var z in zips.Values) z.Dispose();
+                Tools.TryDeleteDir(temp);
+            }
         }
 
         public string InstallDirForRestore(BackedUpApp app)

@@ -13,6 +13,7 @@
   <SolidColorBrush x:Key="Hover" Color="#30343F"/>
   <SolidColorBrush x:Key="Selected" Color="#33415C"/>
   <SolidColorBrush x:Key="Danger" Color="#F87171"/>
+  <SolidColorBrush x:Key="Good" Color="#4ADE80"/>
   <SolidColorBrush x:Key="Warning" Color="#FBBF24"/>
   <SolidColorBrush x:Key="ScrollThumb" Color="#4B4F58"/>
 

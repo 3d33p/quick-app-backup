@@ -39,6 +39,8 @@ Use **Add app** for anything else: pick its settings folders, files or registry 
 
 **Restore:** install your apps first, open the **Restore** tab, pick the zip, tick what you want, click **Restore**.
 
+The **Restore** tab takes the newest backup of each app, even if they're in different files. Use **Choose file** for a specific one.
+
 - Your current settings are saved to a `BeforeRestore_*.zip` first. Restore that file to undo. If it can't be made, nothing is changed.
 - Firewall rules are saved to `FirewallBeforeRestore_*.wfw` instead. Import that in Windows Defender Firewall with Advanced Security to undo.
 - If your user name or an app's folder is different on the new PC, paths inside config files are updated.
@@ -49,6 +51,26 @@ Use **Add app** for anything else: pick its settings folders, files or registry 
 > API keys in Cursor's `mcp.json`, and your IDM registration. Don't share it or put it somewhere public.
 
 > **Syncthing:** the new PC takes over the old one's identity. Don't run both at the same time.
+
+## Comparing
+
+Every app shows how this PC compares with its newest backup, and the bar above the list suggests what to do:
+
+| Shown | Meaning | Suggested |
+| --- | --- | --- |
+| Up to date | Same as the backup | Nothing |
+| Changed on this PC | Changed since the last backup or restore here | Back up |
+| Not backed up yet | | Back up |
+| Back up again to compare | The last backup is from an older version of this app, or was incomplete | Back up |
+| Backup is newer | Made on another PC or before a clean install, and not restored here yet | Restore |
+| Can be restored | The app has no settings here | Restore |
+| Changed here and in the backup | Both have changes the other doesn't | You choose |
+| Can't compare | Firewall rules, or files that can't be read right now | |
+
+It compares contents, not only dates. After a clean install the newest files are empty defaults, so going by date would
+suggest saving those over your real settings. Apps with a newer backup are left unticked on the **Back up** tab for the same
+reason. Some apps save small things like window positions every time they run, so they show as changed after you use them.
+Brave and Firefox are compared by file sizes and dates, and change whenever you browse.
 
 ## Brave profiles
 

@@ -30,6 +30,14 @@ namespace QuickAppBackup
         public string LocationTip { get; set; }
         public string Backup { get; set; } = "";
         public string BackupTip { get; set; }
+        /// <summary>The comparison in words, and "Good", "Accent", "Warning" or "Danger" for its color.</summary>
+        public string State { get; set; } = "";
+        public string StateLevel { get; set; } = "";
+        public SyncState Sync;
+        public bool SuggestBackup => Sync == SyncState.NotBackedUp || Sync == SyncState.PcNewer || Sync == SyncState.NoFingerprint;
+        public bool SuggestRestore => Sync == SyncState.BackupNewer || Sync == SyncState.Missing;
+        /// <summary>The backup to restore from.</summary>
+        public string File;
         public bool Available { get; set; }
         public AppDef Def;
         public Plan Plan;
@@ -42,11 +50,25 @@ namespace QuickAppBackup
             LocationTip = string.Join("\r\n", all);
         }
 
-        public void SetBackup(BackupInfo b)
+        public void SetBackup(BackupInfo b, SyncState state)
         {
-            if (b == null) { Backup = Available ? "Not backed up yet" : ""; return; }
-            Backup = $"Backed up {b.Created:d MMM yyyy, HH:mm}";
-            BackupTip = $"{b.File}\r\n{Fmt.Size(b.Bytes)}, made on {b.Machine}";
+            Sync = state;
+            if (b != null)
+            {
+                Backup = $"Backed up {b.Created:d MMM yyyy, HH:mm}" + (b.Mine ? "" : " on " + b.Machine);
+                BackupTip = $"{b.File}\r\n{Fmt.Size(b.Bytes)}, made on {b.Machine}";
+            }
+            switch (state)
+            {
+                case SyncState.NotBackedUp: State = "Not backed up yet"; StateLevel = "Warning"; break;
+                case SyncState.Same: State = "Up to date"; StateLevel = "Good"; break;
+                case SyncState.PcNewer: State = "Changed on this PC"; StateLevel = "Warning"; break;
+                case SyncState.BackupNewer: State = "Backup is newer"; StateLevel = "Accent"; break;
+                case SyncState.Missing: State = "Can be restored"; StateLevel = "Accent"; break;
+                case SyncState.Conflict: State = "Changed here and in the backup"; StateLevel = "Danger"; break;
+                case SyncState.NoFingerprint: State = "Back up again to compare"; StateLevel = "Warning"; break;
+                case SyncState.Unknown: State = "Can't compare"; break;
+            }
         }
 
         public bool Checked
@@ -68,6 +90,8 @@ namespace QuickAppBackup
         readonly ObservableCollection<AppRow> rows = new ObservableCollection<AppRow>();
         string restoreFile;
         bool busy;
+        /// <summary>Set while ticks come from a suggestion, so they aren't saved as the user's own choice.</summary>
+        bool suggesting;
         /// <summary>The tab the rows in the list belong to.</summary>
         bool rowsAreRestore;
 
@@ -138,11 +162,20 @@ namespace QuickAppBackup
             var apps = engine.AllApps();
             var list = new AppRow[apps.Count];
             var last = Engine.LastBackups(settings.BackupFolder);
+            var mine = Engine.LastBackups(settings.BackupFolder, true);
             Parallel.For(0, apps.Count, i =>
             {
-                try { list[i] = BackupRow(engine.MakePlan(apps[i])); }
+                string id = apps[i].id;
+                last.TryGetValue(id, out var b);
+                mine.TryGetValue(id, out var own);
+                try
+                {
+                    list[i] = BackupRow(engine.MakePlan(apps[i]));
+                    list[i].SetBackup(b, engine.Compare(list[i].Plan, b, own));
+                    // Saving these would turn this PC's settings into the newest backup and hide the one worth restoring.
+                    if (list[i].Sync == SyncState.BackupNewer || list[i].Sync == SyncState.Conflict) list[i].Checked = false;
+                }
                 catch (Exception ex) { list[i] = new AppRow { Id = apps[i].id, Name = apps[i].name, Def = apps[i], Detail = ex.Message, Level = "Danger" }; }
-                list[i].SetBackup(last.TryGetValue(apps[i].id, out var b) ? b : null);
             });
             return list.ToList();
         }
@@ -190,46 +223,53 @@ namespace QuickAppBackup
         static string BrowserName(string t) =>
             t.Contains("Brave") ? "Brave" : t.Contains("Edge") ? "Edge" : t.Contains("Vivaldi") ? "Vivaldi" : "Chrome";
 
+        /// <summary>The chosen backup file, or else the newest backup of each app in the folder.</summary>
         async Task<List<AppRow>> LoadBackup()
         {
-            if (restoreFile == null || !File.Exists(restoreFile)) restoreFile = NewestBackup();
-            if (restoreFile == null) return new List<AppRow>();
+            if (restoreFile != null && !File.Exists(restoreFile)) restoreFile = null;
             string file = restoreFile;
-            var m = await Task.Run(() => Engine.ReadManifest(file));
-            SideInfo.Text = $"Made on {m.Machine}, {m.Created}.";
-            var where = await Task.Run(() => m.Apps.AsParallel().AsOrdered().Select(a => new
+            var list = await Task.Run(() =>
             {
-                Dirs = engine.RestoreLocations(a),
-                Missing = a.Parts.Any(p => p.Target != null && p.Target.StartsWith(Folders.Install, StringComparison.OrdinalIgnoreCase)) && engine.InstallDirForRestore(a) == null,
-            }).ToList());
-            var list = m.Apps.Select(a => new AppRow
-            {
-                Id = a.Id, Name = a.Name, Saved = a, Available = true,
-                // The firewall import replaces every rule, so it has to be a deliberate choice.
-                Checked = a.Parts.All(p => p.Kind != "firewall"),
-                Detail = string.IsNullOrEmpty(a.RestoreNote) ? string.Join(", ", a.Parts.Where(p => p.Kind != "export" || a.Parts.Count == 1).Select(Short).Distinct()) : a.RestoreNote,
-                Size = Fmt.Size(a.Bytes),
-            }).ToList();
-            for (int i = 0; i < list.Count; i++)
-            {
-                list[i].SetLocations(where[i].Dirs);
-                if (where[i].Missing)
-                {
-                    list[i].Detail = $"{list[i].Name} wasn't found on this PC. Install it first, or use Set folder.";
-                    list[i].Level = "Warning";
-                }
-            }
+                var order = engine.AllApps().Select(a => a.id).ToList();
+                var found = file != null ? Engine.Infos(Engine.ReadManifest(file), file)
+                    : Engine.LastBackups(settings.BackupFolder).Values.OrderBy(b => order.IndexOf(b.App.Id) < 0 ? int.MaxValue : order.IndexOf(b.App.Id)).ToList();
+                var mine = Engine.LastBackups(settings.BackupFolder, true);
+                return found.AsParallel().AsOrdered().Select(b => RestoreRow(b, mine.TryGetValue(b.App.Id, out var own) ? own : null)).ToList();
+            });
+            int files = list.Select(r => r.File).Distinct().Count();
+            SideInfo.Text = list.Count == 0 ? "" : file == null
+                ? $"Taken from {files} {(files == 1 ? "backup" : "backups")} in {settings.BackupFolder}."
+                : list[0].Backup.Replace("Backed up", "Made") + ".";
             return list;
         }
 
-        string NewestBackup()
+        AppRow RestoreRow(BackupInfo b, BackupInfo mine)
         {
+            var a = b.App;
+            var row = new AppRow
+            {
+                Id = a.Id, Name = a.Name, Saved = a, File = b.File, Available = true, Size = Fmt.Size(a.Bytes),
+                Detail = string.IsNullOrEmpty(a.RestoreNote) ? string.Join(", ", a.Parts.Where(p => p.Kind != "export" || a.Parts.Count == 1).Select(Short).Distinct()) : a.RestoreNote,
+            };
+            row.SetLocations(engine.RestoreLocations(a));
+            var state = SyncState.Unknown;
             try
             {
-                return new DirectoryInfo(settings.BackupFolder).GetFiles(Engine.FilePrefix + "*.zip")
-                    .OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault()?.FullName;
+                var def = engine.FindApp(a);
+                // Not in the list here: a browser profile that doesn't exist on this PC, for example.
+                state = def == null ? SyncState.Missing : engine.Compare(engine.MakePlan(def), b, mine);
             }
-            catch { return null; }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+            row.SetBackup(b, state);
+            bool firewall = a.Parts.Any(p => p.Kind == "firewall");
+            // With a file picked by hand, the user wants what's in it. Firewall rules replace everything, so they're always a deliberate choice.
+            row.Checked = !firewall && (row.SuggestRestore || restoreFile != null && state != SyncState.Same);
+            if (a.Parts.Any(p => p.Target != null && p.Target.StartsWith(Folders.Install, StringComparison.OrdinalIgnoreCase)) && engine.InstallDirForRestore(a) == null)
+            {
+                row.Detail = $"{row.Name} wasn't found on this PC. Install it first, or use Set folder.";
+                row.Level = "Warning";
+            }
+            return row;
         }
 
         // ------------------------------------------------------------------ screen state
@@ -237,7 +277,7 @@ namespace QuickAppBackup
         void Row_Changed(object sender, PropertyChangedEventArgs e)
         {
             var r = (AppRow)sender;
-            if (!Restoring && r.Available)
+            if (!Restoring && r.Available && !suggesting)
             {
                 settings.Unticked.Remove(r.Id);
                 if (!r.Checked) settings.Unticked.Add(r.Id);
@@ -273,16 +313,16 @@ namespace QuickAppBackup
             int n = rows.Count(r => r.Checked && r.Available);
             var vis = restore ? Visibility.Collapsed : Visibility.Visible;
 
-            SideTitle.Text = restore ? "Backup file" : "Save to";
-            PathBox.Text = (restore ? restoreFile : settings.BackupFolder) ?? "";
+            SideTitle.Text = restore ? "Restore from" : "Save to";
+            PathBox.Text = restore ? restoreFile ?? "Newest backup of each app" : settings.BackupFolder ?? "";
+            BtnNewest.Visibility = restore && restoreFile != null ? Visibility.Visible : Visibility.Collapsed;
             BtnBrowse.Content = restore ? "Choose file..." : "Change...";
             BtnGo.Content = restore ? (n == 1 ? "Restore 1 app" : $"Restore {n} apps") : (n == 1 ? "Back up 1 app" : $"Back up {n} apps");
             if (!restore) SideInfo.Text = "Everything goes into one zip file. It can contain private data such as your Syncthing key and ShareX logins, so keep it somewhere safe.";
-            else if (restoreFile == null) SideInfo.Text = "";
             SideWarning.Text = !restore && OnSystemDrive(settings.BackupFolder)
                 ? "This folder is on your Windows drive. A clean install will erase it, so copy the backup somewhere else or change the folder." : "";
 
-            if (!busy) ShowEmpty(restore && rows.Count == 0 ? "No backup found here. Use Choose file to pick one." : null);
+            if (!busy) ShowEmpty(restore && rows.Count == 0 ? $"No backups in {settings.BackupFolder}. Use Choose file, or set the folder with your backups on the Back up tab." : null);
             else ShowEmpty(rows.Count > 0 ? null : restore ? "Reading backup..." : "Looking for your apps...");
 
             var sel = restore ? null : Selected;
@@ -291,10 +331,55 @@ namespace QuickAppBackup
             BtnExport.Visibility = sel?.Def?.items.Any(i => i.kind == "export") == true ? Visibility.Visible : Visibility.Collapsed;
             BtnFolder.Visibility = (restore ? Selected?.Saved?.Exe : sel?.Def?.exe) != null ? Visibility.Visible : Visibility.Collapsed;
 
-            foreach (var b in new UIElement[] { BtnRefresh, TabBackup, TabRestore, BtnAll, BtnNone, BtnAdd, BtnEdit, BtnRemove, BtnExport, BtnFolder, BtnBrowse })
+            foreach (var b in new UIElement[] { BtnRefresh, TabBackup, TabRestore, BtnAll, BtnNone, BtnAdd, BtnEdit, BtnRemove, BtnExport, BtnFolder, BtnBrowse, BtnNewest, BtnTipSelect, BtnTipRestore })
                 b.IsEnabled = !busy;
             AppList.Tag = !busy; // the list can still be read and scrolled while busy, only its checkboxes are locked
             BtnGo.IsEnabled = !busy && n > 0;
+            if (!busy) UpdateTip();
+            else if (rows.Count == 0) TipBar.Visibility = Visibility.Collapsed;
+        }
+
+        /// <summary>Sums up the comparison and offers the next step.</summary>
+        void UpdateTip()
+        {
+            string Apps(int n, string one, string many) => n == 1 ? "1 app " + one : $"{n} apps {many}";
+            int fresh = rows.Count(r => r.Sync == SyncState.NotBackedUp), changed = rows.Count(r => r.Sync == SyncState.PcNewer);
+            int newer = rows.Count(r => r.SuggestRestore), both = rows.Count(r => r.Sync == SyncState.Conflict);
+            var say = new List<string>();
+            if (newer > 0) say.Add(Apps(newer, "has settings in a backup that aren't on this PC.", "have settings in a backup that aren't on this PC."));
+            if (changed > 0) say.Add(Apps(changed, "changed on this PC since the last backup.", "changed on this PC since their last backup."));
+            if (fresh > 0) say.Add(Apps(fresh, "isn't backed up yet.", "aren't backed up yet."));
+            int again = rows.Count(r => r.Sync == SyncState.NoFingerprint);
+            if (again > 0) say.Add(Apps(again, "needs one new backup before it can be compared.", "need one new backup before they can be compared."));
+            if (both > 0) say.Add(Apps(both, "changed here and in a newer backup, so you have to choose which to keep.", "changed here and in a newer backup, so you have to choose which to keep."));
+            if (say.Count == 0 && rows.Any(r => r.Sync == SyncState.Same)) say.Add("Everything that can be compared is up to date.");
+            TipText.Text = string.Join(" ", say);
+            TipBar.Visibility = say.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            int pick = rows.Count(Suggested);
+            BtnTipSelect.Content = Restoring ? "Select what to restore" : "Select what to back up";
+            BtnTipSelect.Visibility = pick > 0 ? Visibility.Visible : Visibility.Collapsed;
+            BtnTipRestore.Visibility = !Restoring && newer + both > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        bool Suggested(AppRow r) => r.Available && (Restoring ? r.SuggestRestore && r.Saved.Parts.All(p => p.Kind != "firewall") : r.SuggestBackup);
+
+        void TipSelect_Click(object sender, RoutedEventArgs e)
+        {
+            suggesting = true;
+            foreach (var r in rows) r.Checked = Suggested(r);
+            suggesting = false;
+        }
+
+        void TipRestore_Click(object sender, RoutedEventArgs e)
+        {
+            restoreFile = null;
+            TabRestore.IsChecked = true;
+        }
+
+        async void Newest_Click(object sender, RoutedEventArgs e)
+        {
+            restoreFile = null;
+            await Reload();
         }
 
         static bool OnSystemDrive(string folder)
@@ -465,6 +550,10 @@ namespace QuickAppBackup
 
         async Task RunBackup(List<AppRow> chosen)
         {
+            var older = chosen.Where(r => r.Sync == SyncState.BackupNewer || r.Sync == SyncState.Conflict).Select(r => r.Name).ToList();
+            if (older.Count > 0 && !Dialogs.Confirm(this, "A backup is newer",
+                $"There's a backup with settings that aren't on this PC for: {string.Join(", ", older)}.\r\n\r\n" +
+                "Backing up now makes this PC's settings the newest. The other backup isn't deleted, but you'd have to pick its file by hand to restore it.", "Back up anyway", true)) return;
             if (!WaitForClosed(() => chosen.Where(r => Engine.BackupBlocked(r.Plan))
                                            .Select(r => r.Id == "bonjourr" || r.Id.StartsWith("browser-") ? r.Name + " (close your browser)" : r.Name).ToList(),
                                "These keep their data in a database that can't be copied while they're open:")) return;
@@ -476,7 +565,7 @@ namespace QuickAppBackup
                 var r2 = await Task.Run(() => engine.Backup(defs.Select(engine.MakePlan).Where(p => p.Found).ToList(), folder, log));
                 ShowResult(r2, "Backed up");
                 StatusText.Text = $"Saved {Path.GetFileName(r2.File)} ({Fmt.Size(new FileInfo(r2.File).Length)})";
-                restoreFile = null; // the Restore tab shows the newest one
+                restoreFile = null; // the Restore tab goes back to the newest ones
             });
             await Reload(StatusText.Text);
         }
@@ -485,19 +574,20 @@ namespace QuickAppBackup
         {
             bool firewall = chosen.Any(r => r.Saved.Parts.Any(p => p.Kind == "firewall"));
             string names = string.Join(", ", chosen.Select(r => r.Name));
+            var newerHere = chosen.Where(r => r.Sync == SyncState.PcNewer || r.Sync == SyncState.Conflict).Select(r => r.Name).ToList();
             if (!Dialogs.Confirm(this, "Restore settings",
                 $"This replaces the current settings of: {names}.\r\n\r\nThe current ones are saved to a separate backup first." +
-                (firewall ? "\r\n\r\nAll firewall rules on this PC are replaced by the ones in the backup." : ""), "Restore", firewall)) return;
+                (newerHere.Count > 0 ? $"\r\n\r\nThis PC has changes that aren't in the backup for: {string.Join(", ", newerHere)}." : "") +
+                (firewall ? "\r\n\r\nAll firewall rules on this PC are replaced by the ones in the backup." : ""), "Restore", firewall || newerHere.Count > 0)) return;
             if (!WaitForClosed(() => chosen.SelectMany(r => engine.RestoreBlockers(r.Saved)).Distinct().ToList(),
                                "These would overwrite the restored settings when they close:")) return;
 
-            string file = restoreFile;
             await Work("Restoring...", async log =>
             {
-                var ids = chosen.Select(r => r.Id).ToList();
+                var files = chosen.ToDictionary(r => r.Id, r => r.File);
                 // On a new PC the usual backup folder may be on a drive that isn't there.
-                string folder = Directory.Exists(settings.BackupFolder) ? settings.BackupFolder : Path.GetDirectoryName(file);
-                var r2 = await Task.Run(() => engine.Restore(file, ids, folder, log));
+                string folder = Directory.Exists(settings.BackupFolder) ? settings.BackupFolder : Path.GetDirectoryName(chosen[0].File);
+                var r2 = await Task.Run(() => engine.Restore(files, folder, log));
 
                 // Apps the user added on the old PC come along.
                 foreach (var def in chosen.Select(r => r.Saved.Custom).Where(d => d != null && settings.CustomApps.All(c => c.id != d.id)))
@@ -510,6 +600,7 @@ namespace QuickAppBackup
                     if (Dialogs.Confirm(this, page.Title, "Some things have to be added again by hand, like extensions. Open the page that lists them now?", "Open", false, "Later"))
                         Process.Start(new ProcessStartInfo(page.Exe, page.Args) { UseShellExecute = false });
             });
+            await Reload(StatusText.Text);
         }
 
         async Task Work(string title, Func<Action<string>, Task> work)

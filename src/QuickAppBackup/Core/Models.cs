@@ -67,6 +67,8 @@ namespace QuickAppBackup.Core
         public string RestoreNote { get; set; }
         public string InstallDir { get; set; }
         public AppDef Custom { get; set; }
+        /// <summary>See Compare.cs. Null if the app can't be compared or wasn't saved completely.</summary>
+        public string Fingerprint { get; set; }
         public List<Part> Parts { get; set; } = new List<Part>();
 
         public long Bytes => Parts.Sum(p => p.Bytes);
@@ -77,7 +79,10 @@ namespace QuickAppBackup.Core
         public const int CurrentFormat = 1;
         public int Format { get; set; } = CurrentFormat;
         public string Created { get; set; }
+        public string CreatedUtc { get; set; }
         public string Machine { get; set; }
+        /// <summary>Which Windows installation it was made on.</summary>
+        public string Windows { get; set; }
         /// <summary>Folder tokens and what they meant on the PC that made the backup.</summary>
         public Dictionary<string, string> Folders { get; set; }
         public List<BackedUpApp> Apps { get; set; } = new List<BackedUpApp>();
@@ -91,6 +96,8 @@ namespace QuickAppBackup.Core
         public Dictionary<string, string> InstallDirs { get; set; } = new Dictionary<string, string>();
         /// <summary>App id -> export file picked by hand.</summary>
         public Dictionary<string, string> ExportFiles { get; set; } = new Dictionary<string, string>();
+        /// <summary>Windows installation and app id -> what was restored there last.</summary>
+        public Dictionary<string, SyncRecord> Synced { get; set; } = new Dictionary<string, SyncRecord>();
         public List<AppDef> CustomApps { get; set; } = new List<AppDef>();
     }
 

@@ -12,6 +12,7 @@
     </Grid.ColumnDefinitions>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
@@ -28,8 +29,20 @@
       </StackPanel>
     </DockPanel>
 
+    <!-- Suggestion -->
+    <Border x:Name="TipBar" Grid.Row="1" Grid.Column="0" Margin="0,0,0,10" Padding="14,10" Background="{DynamicResource PanelBg}"
+            BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="8" Visibility="Collapsed">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+          <Button x:Name="BtnTipSelect" Margin="0" Click="TipSelect_Click"/>
+          <Button x:Name="BtnTipRestore" Margin="8,0,0,0" Content="See what to restore" Click="TipRestore_Click"/>
+        </StackPanel>
+        <TextBlock x:Name="TipText" TextWrapping="Wrap" VerticalAlignment="Center"/>
+      </DockPanel>
+    </Border>
+
     <!-- Apps -->
-    <Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource BorderBrush}"
+    <Border Grid.Row="2" Grid.Column="0" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1" CornerRadius="8">
       <Grid>
         <TextBlock x:Name="ListEmpty" Foreground="{DynamicResource SubText}" TextWrapping="Wrap" TextAlignment="Center"
@@ -79,6 +92,30 @@
                 </StackPanel>
                 <StackPanel Grid.Column="2" Margin="16,0,4,0" VerticalAlignment="Center" MinWidth="190">
                   <TextBlock Text="{Binding Size}" TextAlignment="Right"/>
+                  <TextBlock Text="{Binding State}" FontSize="12" FontWeight="SemiBold" Margin="0,2,0,0" TextAlignment="Right">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource SubText}"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding State}" Value="">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding StateLevel}" Value="Good">
+                            <Setter Property="Foreground" Value="{DynamicResource Good}"/>
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding StateLevel}" Value="Accent">
+                            <Setter Property="Foreground" Value="{DynamicResource AccentHover}"/>
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding StateLevel}" Value="Warning">
+                            <Setter Property="Foreground" Value="{DynamicResource Warning}"/>
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding StateLevel}" Value="Danger">
+                            <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
                   <TextBlock Text="{Binding Backup}" ToolTip="{Binding BackupTip}" FontSize="12" Margin="0,2,0,0" TextAlignment="Right"
                              Foreground="{DynamicResource SubText}"/>
                 </StackPanel>
@@ -90,7 +127,7 @@
     </Border>
 
     <!-- Actions -->
-    <WrapPanel Grid.Row="2" Grid.Column="0" Margin="0,12,0,0">
+    <WrapPanel Grid.Row="3" Grid.Column="0" Margin="0,12,0,0">
       <Button x:Name="BtnAll" Content="Select all" Click="All_Click"/>
       <Button x:Name="BtnNone" Content="Select none" Click="None_Click"/>
       <Button x:Name="BtnAdd" Content="Add app..." Click="Add_Click"/>
@@ -101,7 +138,7 @@
     </WrapPanel>
 
     <!-- Side panel -->
-    <Border Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" Margin="16,0,0,8" Padding="14"
+    <Border Grid.Row="1" Grid.RowSpan="3" Grid.Column="1" Margin="16,0,0,8" Padding="14"
             Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8">
       <DockPanel>
         <StackPanel DockPanel.Dock="Top">
@@ -109,6 +146,7 @@
           <TextBox x:Name="PathBox" IsReadOnly="True"/>
           <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
             <Button x:Name="BtnBrowse" Content="Change..." Click="Browse_Click"/>
+            <Button x:Name="BtnNewest" Content="Use newest" Click="Newest_Click" ToolTip="Take the newest backup of each app again"/>
             <Button x:Name="BtnOpen" Content="Open folder" Click="Open_Click"/>
           </StackPanel>
           <TextBlock x:Name="SideInfo" TextWrapping="Wrap" Foreground="{DynamicResource SubText}" FontSize="12" Margin="0,2,0,0"/>
@@ -122,7 +160,7 @@
     </Border>
 
     <!-- Status -->
-    <Border Grid.Row="3" Grid.ColumnSpan="2" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource BorderBrush}"
+    <Border Grid.Row="4" Grid.ColumnSpan="2" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1" CornerRadius="6" Padding="10,6">
       <DockPanel>
         <ProgressBar x:Name="Busy" DockPanel.Dock="Right" Width="120" Height="6" IsIndeterminate="True" Visibility="Hidden"/>
