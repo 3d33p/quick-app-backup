@@ -44,6 +44,7 @@ The **Restore** tab takes the newest backup of each app, even if they're in diff
 - Your current settings are saved to a `BeforeRestore_*.zip` first. Restore that file to undo. If it can't be made, nothing is changed.
 - Firewall rules are saved to `FirewallBeforeRestore_*.wfw` instead. Import that in Windows Defender Firewall with Advanced Security to undo.
 - If your user name or an app's folder is different on the new PC, paths inside config files are updated.
+- A link at the top right tells you when a newer version is released. The app asks GitHub once at startup and sends nothing else.
 - The app's own settings are in `.quick-app-backup.json` next to the exe. Keep them together.
 - The list shows where each app keeps its settings and when it was last backed up to the chosen folder. Point at either one for details.
 

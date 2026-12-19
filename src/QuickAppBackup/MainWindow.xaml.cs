@@ -90,6 +90,7 @@ namespace QuickAppBackup
         readonly ObservableCollection<AppRow> rows = new ObservableCollection<AppRow>();
         string restoreFile;
         bool busy;
+        UpdateInfo update;
         /// <summary>Set while ticks come from a suggestion, so they aren't saved as the user's own choice.</summary>
         bool suggesting;
         /// <summary>The tab the rows in the list belong to.</summary>
@@ -106,7 +107,16 @@ namespace QuickAppBackup
             ThemeManager.Attach(this);
             AppList.ItemsSource = rows;
             PreviewKeyDown += async (s, e) => { if (e.Key == Key.F5) { e.Handled = true; await Reload(); } };
-            Loaded += async (s, e) => await Reload();
+            Loaded += async (s, e) =>
+            {
+                var check = Task.Run(() => UpdateChecker.CheckAsync());
+                await Reload();
+                update = await check;
+                if (update == null) return;
+                UpdateText.Text = $"{update.Tag} available";
+                UpdateLink.ToolTip = $"You have {UpdateChecker.CurrentVersion}. Open the release page to download {update.Tag}.";
+                UpdateLink.Visibility = Visibility.Visible;
+            };
             Closing += (s, e) =>
             {
                 if (!busy) return;
@@ -425,6 +435,11 @@ namespace QuickAppBackup
             if (!IsLoaded) return;
             LogPanel.Children.Clear();
             await Reload();
+        }
+
+        void Update_Click(object sender, RoutedEventArgs e)
+        {
+            try { Process.Start(new ProcessStartInfo(update?.Url ?? UpdateChecker.ReleasesUrl) { UseShellExecute = true }); } catch { }
         }
 
         async void Refresh_Click(object sender, RoutedEventArgs e) => await Reload();
