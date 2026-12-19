@@ -66,6 +66,7 @@ namespace QuickAppBackup.Core
     {
         public const string FilePrefix = "AppBackup_";
         public const string SafetyPrefix = "BeforeRestore_";
+        public const string FirewallPrefix = "FirewallBeforeRestore_";
         const string ManifestName = "manifest.json";
 
         readonly Settings settings;
@@ -299,8 +300,18 @@ namespace QuickAppBackup.Core
         public static Dictionary<string, BackupInfo> LastBackups(string folder, bool mineOnly = false)
         {
             var last = new Dictionary<string, BackupInfo>();
+            foreach (var f in ReadFolder(folder, FilePrefix))
+                foreach (var b in Infos(f.Value, f.Key.FullName))
+                    if ((b.Mine || !mineOnly) && (!last.TryGetValue(b.App.Id, out var seen) || b.TimeUtc > seen.TimeUtc)) last[b.App.Id] = b;
+            return last;
+        }
+
+        /// <summary>All backups in a folder that can be read. Only opens files that are new or changed since the last time.</summary>
+        public static List<KeyValuePair<FileInfo, Manifest>> ReadFolder(string folder, string prefix)
+        {
+            var list = new List<KeyValuePair<FileInfo, Manifest>>();
             FileInfo[] files;
-            try { files = new DirectoryInfo(folder).GetFiles(FilePrefix + "*.zip"); } catch { return last; }
+            try { files = new DirectoryInfo(folder).GetFiles(prefix + "*.zip"); } catch { return list; }
             foreach (var f in files)
             {
                 Manifest m;
@@ -311,19 +322,25 @@ namespace QuickAppBackup.Core
                         try { m = ReadManifest(f.FullName); } catch { m = null; }
                         manifests[key] = m;
                     }
-                if (m == null) continue;
-                foreach (var b in Infos(m, f.FullName))
-                    if ((b.Mine || !mineOnly) && (!last.TryGetValue(b.App.Id, out var seen) || b.TimeUtc > seen.TimeUtc)) last[b.App.Id] = b;
+                if (m != null) list.Add(new KeyValuePair<FileInfo, Manifest>(f, m));
             }
-            return last;
+            return list;
         }
+
+        /// <summary>When a backup was made.</summary>
+        public static DateTime TimeOf(Manifest m, string file)
+        {
+            var utc = Utc(m.CreatedUtc);
+            return utc != DateTime.MinValue ? utc : LocalTimeOf(m, file).ToUniversalTime();
+        }
+
+        static DateTime LocalTimeOf(Manifest m, string file) =>
+            DateTime.TryParseExact(m.Created, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : File.GetLastWriteTime(file);
 
         /// <summary>Every app in one backup.</summary>
         public static List<BackupInfo> Infos(Manifest m, string file)
         {
-            if (!DateTime.TryParseExact(m.Created, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var made)) made = File.GetLastWriteTime(file);
-            var utc = Utc(m.CreatedUtc);
-            if (utc == DateTime.MinValue) utc = made.ToUniversalTime();
+            DateTime made = LocalTimeOf(m, file), utc = TimeOf(m, file);
             bool mine = IsMine(m, utc);
             return m.Apps.Select(a => new BackupInfo
             {
@@ -366,6 +383,16 @@ namespace QuickAppBackup.Core
             p.Replace && DatabaseInUse(p.Source) ||
             p.Kind == BrowserProfiles.Kind && Running(new[] { BrowserProfiles.ProcessOf(p.Target) }).Count > 0 ||
             p.Kind == FirefoxProfile.Kind && Running(new[] { "firefox" }).Count > 0);
+
+        /// <summary>Programs to close before backing up. An app's own name if it isn't clear which program it is.</summary>
+        public static List<string> BackupBlockers(Plan plan)
+        {
+            if (!BackupBlocked(plan)) return new List<string>();
+            var list = Running((plan.App.processes ?? new List<string>()).Concat(plan.Parts.Select(p =>
+                p.Kind == BrowserProfiles.Kind ? BrowserProfiles.ProcessOf(p.Target) : BrowserProcess(p.Target)).Where(n => n != null)));
+            if (list.Count == 0) list.Add(plan.App.name);
+            return list;
+        }
 
         public List<string> RestoreBlockers(BackedUpApp app)
         {
@@ -667,6 +694,9 @@ namespace QuickAppBackup.Core
                     }
                 }
                 log("Finishing...");
+                // After undoing, there's nothing left to undo. Otherwise the button would put the undone settings back.
+                bool undoing = settings.Undo.TryGetValue(WindowsId, out var undo) && files.Values.All(f => string.Equals(f, undo, StringComparison.OrdinalIgnoreCase));
+                if (undoing || result.SafetyFile == null) settings.Undo.Remove(WindowsId); else settings.Undo[WindowsId] = result.SafetyFile;
                 foreach (var app in apps)
                 {
                     var r = result.Apps.First(a => a.Id == app.Id);
@@ -786,7 +816,7 @@ namespace QuickAppBackup.Core
                     return new AdminStep
                     {
                         Op = "fw-import", A = Directory.GetFiles(staged).Single(),
-                        B = Path.Combine(safetyFolder, "FirewallBeforeRestore_" + DateTime.Now.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture) + ".wfw"),
+                        B = Path.Combine(safetyFolder, FirewallPrefix + DateTime.Now.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture) + ".wfw"),
                     };
 
                 case "vscode-state":

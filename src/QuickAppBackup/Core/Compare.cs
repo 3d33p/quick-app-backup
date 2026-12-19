@@ -168,6 +168,9 @@ namespace QuickAppBackup.Core
 
         // ------------------------------------------------------------------ comparing
 
+        /// <summary>The file that brings back the settings from before the last restore on this Windows, or null.</summary>
+        public string UndoFile => settings.Undo.TryGetValue(WindowsId, out var f) && File.Exists(f) ? f : null;
+
         static string RecordKey(string appId) => WindowsId + ":" + appId;
 
         static DateTime Utc(string s) =>

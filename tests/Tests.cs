@@ -54,7 +54,7 @@ static class Tests
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, Firefox, FolderGuess, ListDetails, Comparing })
+            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, Firefox, FolderGuess, ListDetails, Comparing, CleaningUp, WhatChanged, ClosingApps })
             {
                 Console.WriteLine(t.Method.Name);
                 try { t(); } catch (Exception ex) { Check(false, "threw " + ex); }
@@ -486,6 +486,88 @@ static class Tests
             Is(sa, "sharex", SyncState.NoFingerprint, "old backups ask for a new one");
         }
         finally { Engine.WindowsId = null; }
+    }
+
+    static void CleaningUp()
+    {
+        string folder = P(root, "clean");
+        UsePc("clean", "bob");
+        Put(F("%DOCUMENTS%", "ShareX", "a.json"), "1");
+        Put(F("%APPDATA%", "nomacs", "Image Lounge", "settings.ini"), "n");
+        var s = new Settings();
+        string Save(params string[] ids) { System.Threading.Thread.Sleep(20); return NewEngine(s).Backup(Plans(NewEngine(s), ids), folder, Quiet).File; }
+        try
+        {
+            Engine.WindowsId = "OTHER";
+            string other = Save("sharex");
+            Engine.WindowsId = "ME";
+            string only = Save("sharex", "nomacs"), old1 = Save("sharex"), old2 = Save("sharex"), keep1 = Save("sharex"), keep2 = Save("sharex");
+            File.WriteAllText(P(folder, Engine.FilePrefix + "broken.zip"), "?");
+            File.WriteAllText(P(folder, "holiday.zip"), "?");
+            var gone = Cleanup.Find(folder, 2).Select(f => f.FullName).OrderBy(f => f).ToList();
+            Check(gone.SequenceEqual(new[] { old1, old2 }.OrderBy(f => f)), "old ones go, but not an app's only backup, another PC's or unknown files");
+            Check(Cleanup.Find(folder, 0).Count == 0 && Cleanup.Find(folder, 10).Count == 0 && Cleanup.Find(P(root, "nowhere"), 2).Count == 0, "nothing to clean up is fine");
+            if (Windows)
+            {
+                Cleanup.Recycle(new[] { old1, old2 });
+                Check(!File.Exists(old1) && !File.Exists(old2) && File.Exists(only) && File.Exists(other), "several files go to the Recycle Bin");
+            }
+
+            // Undo, on the same PC.
+            string file = F("%DOCUMENTS%", "ShareX", "a.json");
+            Check(NewEngine(s).UndoFile == null, "nothing to undo yet");
+            Put(file, "before");
+            NewEngine(s).Restore(keep2, new[] { "sharex" }, folder, Quiet);
+            Check(File.ReadAllText(file) == "1" && NewEngine(s).UndoFile != null, "a restore can be undone");
+            string undo = NewEngine(s).UndoFile;
+            NewEngine(s).Restore(undo, Engine.ReadManifest(undo).Apps.Select(a => a.Id).ToList(), folder, Quiet);
+            Check(File.ReadAllText(file) == "before" && NewEngine(s).UndoFile == null, "and only once");
+        }
+        finally { Engine.WindowsId = null; }
+    }
+
+    static void WhatChanged()
+    {
+        string folder = P(root, "changed");
+        UsePc("changed", "bob");
+        string x = F("%DOCUMENTS%", "ShareX");
+        Put(P(x, "app.json"), "{\n  \"Theme\": \"Dark\",\n  \"UploadToken\": \"a\",\n  \"Left\": 10\n}");
+        Put(P(x, "same.json"), "same");
+        Put(P(x, "gone.json"), "gone");
+        Put(P(x, "History.db"), "old");
+        var e = NewEngine();
+        e.Backup(Plans(e, "sharex"), folder, Quiet);
+        var b = Engine.LastBackups(folder)["sharex"];
+        Check(Engine.Changes(Plans(e, "sharex").Single(), b).Count == 0, "no differences right after a backup");
+        Put(P(x, "app.json"), "{\n  \"Theme\": \"Dark\",\n  \"UploadToken\": \"SECRET\",\n  \"Left\": 99\n}");
+        Put(P(x, "new.json"), "new");
+        Put(P(x, "History.db"), "new");
+        File.Delete(P(x, "gone.json"));
+        var c = Engine.Changes(Plans(e, "sharex").Single(), b).ToDictionary(i => i.Name.Substring("ShareX\\".Length));
+        Check(c.Count == 4 && c["new.json"].Kind == ChangeKind.OnlyHere && c["gone.json"].Kind == ChangeKind.OnlyInBackup && c["History.db"].Kind == ChangeKind.Different, "finds new, removed and different files");
+        Check(c["app.json"].Lines.Contains("\"Left\": 99") && c["app.json"].Lines.Count == 2, "shows the lines that changed " + string.Join(" / ", c["app.json"].Lines));
+        Check(!c["app.json"].Lines.Any(l => l.Contains("SECRET")), "but never logins");
+
+        string Reg(string body) => "Windows Registry Editor Version 5.00\r\n\r\n" + body;
+        var r = Engine.CompareRegistry(
+            Reg("[HKEY_CURRENT_USER\\Software\\X]\r\n\"A\"=dword:1\r\n\"Long\"=hex:01,02,\\\r\n  03\r\n\r\n[HKEY_CURRENT_USER\\Software\\X\\Old]\r\n\r\n[HKEY_CURRENT_USER\\Software\\X\\Win]\r\n\"Pos\"=\"1\"\r\n"),
+            Reg("[HKEY_CURRENT_USER\\Software\\X]\r\n\"A\"=dword:1\r\n\"Long\"=hex:01,02,\\\r\n  03\r\n\r\n[HKEY_CURRENT_USER\\Software\\X\\Win]\r\n\"Pos\"=\"2\"\r\n"), @"HKEY_CURRENT_USER\Software\X");
+        Check(r.Count == 2 && r.Any(i => i.Name == @"Registry: Win" && i.Lines.Single() == "Pos = \"2\"") && r.Any(i => i.Name == "Registry: Old" && i.Kind == ChangeKind.OnlyInBackup), "compares registry exports by value");
+    }
+
+    static void ClosingApps()
+    {
+        var c = new AppCloser();
+        Check(c.Close(new[] { "qab-not-a-program" }, 5).Count == 0 && c.ToReopen.Count == 0, "nothing running is nothing to do");
+        if (!Windows) return;
+        string exe = P(root, "qabping.exe");
+        File.Copy(Tools.System32("ping.exe"), exe);
+        using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "-n 60 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true }))
+        {
+            Check(c.Close(new[] { "qabping" }, 1).Single() == "qabping" && c.ToReopen.Count == 0, "a program without a window doesn't close by itself");
+            Check(c.Force(new[] { "qabping" }, 10).Count == 0, "but can be ended");
+            Check(string.Equals(Path.GetFileName(c.ToReopen.Single()), "qabping.exe", StringComparison.OrdinalIgnoreCase), "and is remembered for reopening");
+        }
     }
 
     static void ListDetails()

@@ -9,27 +9,27 @@ Portable: one `.exe`, nothing to install. It uses the .NET Framework 4.8 that co
 | App | What's saved | Good to know |
 | --- | --- | --- |
 | Adobe Photoshop | `AppData\Roaming\Adobe\Adobe Photoshop *` | Without AutoRecover, logs and font caches. Restores to the same Photoshop version |
-| ShareX | `Documents\ShareX` | Settings, hotkeys, uploaders and history. Not screenshots |
 | Bonjourr | The extension's data in Brave, Chrome, Edge or Vivaldi | Close the browser first. Also includes your newest `bonjourr-*.json` export as a fallback |
 | Brave Origin, Brave | Each profile separately: bookmarks, history, preferences, name and look, ad block lists, flags, extension data | See [Brave profiles](#brave-profiles) |
-| Firefox | The profile Firefox opens by default, including extensions, their data and search engines | See [Firefox](#firefox) |
 | Cursor | Settings, keybindings, snippets, profiles, `mcp.json`, rules, commands, agents, skills, extension list | Extensions are reinstalled by name, so you get current versions. Chats aren't included |
-| L13 Projects | Favorites, tags and groups, for Cursor and VS Code separately | Only this extension's entry in `state.vscdb` is read and written |
 | Fan Control | `Configurations` and `Plugins` | Found wherever the portable app is |
+| Firefox | The profile Firefox opens by default, including extensions, their data and search engines | See [Firefox](#firefox) |
+| FlyPhotos | `usersettings.json` | Installed and portable versions, not the Microsoft Store one |
+| GitHub Desktop Plus | Repository list, aliases, groups and preferences | Sign in again after restoring |
+| Internet Download Manager | Settings, categories, download list, scheduler, grabber projects | Partial downloads aren't included. The zip contains your registration details |
+| L13 Projects | Favorites, tags and groups, for Cursor and VS Code separately | Only this extension's entry in `state.vscdb` is read and written |
 | MSI Afterburner, RivaTuner | `Profiles` | Restoring needs administrator permission |
+| nomacs | `AppData\Roaming\nomacs\Image Lounge` | |
+| OpenRGB | Settings, profiles and plugins | |
+| PotPlayer | Registry settings or `.ini`, playlists, skins | Files you added to its `Extension` folder aren't included |
+| qBittorrent | Settings, torrent list, categories, RSS, search plugins, themes | Not the downloaded files. Keep those at the same paths |
+| ShareX | `Documents\ShareX` | Settings, hotkeys, uploaders and history. Not screenshots |
 | Syncthing, SyncTrayzor | Config, device identity and keys | The index is left out on purpose; Syncthing rebuilds it |
+| Winaero Tweaker | Your newest `Winaero*.ini` export | The app has no way to export automatically, so export in it first. Import by hand after restoring |
+| Windhawk | Mods, their source, settings and stored data | Restoring needs administrator permission. Exit it from its tray icon first |
 | Windows Firewall | All rules | Needs administrator permission. Restoring replaces every rule, so it's unticked by default |
 | WinRAR | Registry settings and `AppData\Roaming\WinRAR` | |
-| Winaero Tweaker | Your newest `Winaero*.ini` export | The app has no way to export automatically, so export in it first. Import by hand after restoring |
 | XnConvert | Settings and presets | |
-| GitHub Desktop Plus | Repository list, aliases, groups and preferences | Sign in again after restoring |
-| nomacs | `AppData\Roaming\nomacs\Image Lounge` | |
-| FlyPhotos | `usersettings.json` | Installed and portable versions, not the Microsoft Store one |
-| Windhawk | Mods, their source, settings and stored data | Restoring needs administrator permission. Exit it from its tray icon first |
-| qBittorrent | Settings, torrent list, categories, RSS, search plugins, themes | Not the downloaded files. Keep those at the same paths |
-| PotPlayer | Registry settings or `.ini`, playlists, skins | Files you added to its `Extension` folder aren't included |
-| Internet Download Manager | Settings, categories, download list, scheduler, grabber projects | Partial downloads aren't included. The zip contains your registration details |
-| OpenRGB | Settings, profiles and plugins | |
 
 Use **Add app** for anything else: pick its settings folders, files or registry keys.
 
@@ -42,6 +42,7 @@ Use **Add app** for anything else: pick its settings folders, files or registry 
 The **Restore** tab takes the newest backup of each app, even if they're in different files. Use **Choose file** for a specific one.
 
 - Your current settings are saved to a `BeforeRestore_*.zip` first. Restore that file to undo. If it can't be made, nothing is changed.
+- **Undo last restore** does that for you with one click, once per restore.
 - Firewall rules are saved to `FirewallBeforeRestore_*.wfw` instead. Import that in Windows Defender Firewall with Advanced Security to undo.
 - If your user name or an app's folder is different on the new PC, paths inside config files are updated.
 - A link at the top right tells you when a newer version is released. The app asks GitHub once at startup and sends nothing else.
@@ -52,6 +53,14 @@ The **Restore** tab takes the newest backup of each app, even if they're in diff
 > API keys in Cursor's `mcp.json`, and your IDM registration. Don't share it or put it somewhere public.
 
 > **Syncthing:** the new PC takes over the old one's identity. Don't run both at the same time.
+
+**Programs in the way:** the app can close them and start them again afterwards. It asks them nicely first, and only ends
+them by force if you agree. Programs that run as administrator have to be closed by hand.
+
+**Clean up** moves old backups to the Recycle Bin, now or after every backup. It keeps the newest few from each PC, and
+always the newest backup of every app. Zips it can't read are never touched.
+
+**Search** with Ctrl+F. Hidden apps stay ticked, and the button tells you how many there are.
 
 ## Comparing
 
@@ -67,6 +76,9 @@ Every app shows how this PC compares with its newest backup, and the bar above t
 | Can be restored | The app has no settings here | Restore |
 | Changed here and in the backup | Both have changes the other doesn't | You choose |
 | Can't compare | Firewall rules, or files that can't be read right now | |
+
+Click a state, or **What's different?**, to see which files, lines or registry values differ. Lines that look like logins are
+hidden. For Brave and Firefox it only names the parts that changed.
 
 It compares contents, not only dates. After a clean install the newest files are empty defaults, so going by date would
 suggest saving those over your real settings. Apps with a newer backup are left unticked on the **Back up** tab for the same

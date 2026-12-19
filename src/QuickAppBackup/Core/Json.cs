@@ -93,6 +93,7 @@ namespace QuickAppBackup.Core
             if (v == null) return t.IsValueType ? Activator.CreateInstance(t) : null;
             if (t.IsInstanceOfType(v)) return v;
             if (v is long n && t == typeof(int)) return checked((int)n);
+            if (v is long w && t == typeof(double)) return (double)w;
             if (v is object[] list && t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>))
             {
                 var result = (IList)Activator.CreateInstance(t);

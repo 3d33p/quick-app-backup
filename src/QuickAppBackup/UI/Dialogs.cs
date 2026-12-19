@@ -57,6 +57,106 @@ namespace QuickAppBackup.UI
             return w.ShowDialog() == true;
         }
 
+        /// <summary>Two choices besides cancelling. Returns 1, 2 or 0.</summary>
+        public static int Choose(Window owner, string title, string text, string first, string second)
+        {
+            var w = NewWindow(owner, title);
+            int result = 0;
+            var panel = new StackPanel { Margin = new Thickness(22), MinWidth = 340 };
+            panel.Children.Add(Text(text));
+            var row = Buttons(first, false, "Cancel", () => { result = 1; w.DialogResult = true; });
+            var b = new Button { Content = second, MinWidth = 96, Margin = new Thickness(0, 0, 8, 0) };
+            b.Click += (s, e) => { result = 2; w.DialogResult = true; };
+            row.Children.Insert(1, b);
+            panel.Children.Add(row);
+            w.Content = panel;
+            w.ShowDialog();
+            return result;
+        }
+
+        /// <summary>Shows what differs between this PC and a backup.</summary>
+        public static void Changes(Window owner, string app, string backup, System.Collections.Generic.List<Change> changes)
+        {
+            const int most = 200;
+            var w = NewWindow(owner, "What's different: " + app);
+            var panel = new StackPanel { Margin = new Thickness(22), Width = 640 };
+            panel.Children.Add(Text(changes.Count == 0 ? $"Nothing that can be shown differs from the backup of {backup}." : $"Compared with the backup of {backup}.", true, 10));
+            var list = new StackPanel();
+            foreach (var g in changes.GroupBy(c => c.Kind).OrderBy(g => g.Key))
+            {
+                var head = Text(g.Key == ChangeKind.Different ? "Different" : g.Key == ChangeKind.OnlyHere ? "Only on this PC" : "Only in the backup", false, 4);
+                head.FontWeight = FontWeights.SemiBold;
+                list.Children.Add(head);
+                foreach (var c in g.Take(most))
+                {
+                    var name = Text(c.Name, false, 2);
+                    name.Margin = new Thickness(10, 2, 0, 2);
+                    name.MaxWidth = 600;
+                    list.Children.Add(name);
+                    foreach (var l in c.Lines)
+                    {
+                        var line = Text(l, true, 1);
+                        line.FontSize = 12;
+                        line.FontFamily = new System.Windows.Media.FontFamily("Consolas");
+                        line.Margin = new Thickness(24, 0, 0, 1);
+                        line.MaxWidth = 580;
+                        list.Children.Add(line);
+                    }
+                }
+                if (g.Count() > most) list.Children.Add(Text($"and {g.Count() - most} more", true));
+                ((FrameworkElement)list.Children[list.Children.Count - 1]).Margin = new Thickness(10, 2, 0, 14);
+            }
+            panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 520, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            panel.Children.Add(Buttons("Close", false, null, () => w.DialogResult = true));
+            w.Content = panel;
+            w.ShowDialog();
+        }
+
+        public sealed class CleanUpChoice
+        {
+            public int Keep;
+            public bool Always;
+            public System.Collections.Generic.List<System.IO.FileInfo> Files;
+        }
+
+        /// <summary>Returns null if cancelled.</summary>
+        public static CleanUpChoice CleanUp(Window owner, string folder, int keep)
+        {
+            var w = NewWindow(owner, "Clean up old backups");
+            var panel = new StackPanel { Margin = new Thickness(22), Width = 500 };
+            panel.Children.Add(Text("Keep the newest"));
+            var combo = new ComboBox { Width = 120, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
+            foreach (int n in new[] { 1, 2, 3, 5, 10, 20 }) combo.Items.Add(n);
+            panel.Children.Add(combo);
+            var info = Text("", false, 8);
+            var names = Text("", true, 12);
+            panel.Children.Add(info);
+            panel.Children.Add(names);
+            panel.Children.Add(Text("The newest backup of every app is always kept, even if it's older. Files from before a restore are cleaned up the same way. Everything goes to the Recycle Bin.", true, 12));
+            var always = new CheckBox { Content = "Do this after every backup", IsChecked = keep > 0 };
+            panel.Children.Add(always);
+
+            CleanUpChoice result = null;
+            var now = new System.Collections.Generic.List<System.IO.FileInfo>();
+            void Show()
+            {
+                now = Cleanup.Find(folder, (int)combo.SelectedItem);
+                info.Text = now.Count == 0 ? "There's nothing to clean up now."
+                    : $"{now.Count} {(now.Count == 1 ? "file" : "files")} ({Fmt.Size(now.Sum(f => f.Length))}) will be removed:";
+                names.Text = string.Join("\r\n", now.Take(8).Select(f => f.Name)) + (now.Count > 8 ? $"\r\nand {now.Count - 8} more" : "");
+            }
+            combo.SelectionChanged += (s, e) => Show();
+            combo.SelectedItem = combo.Items.Contains(keep) ? keep : 5;
+            panel.Children.Add(Buttons("Clean up", false, "Cancel", () =>
+            {
+                result = new CleanUpChoice { Keep = (int)combo.SelectedItem, Always = always.IsChecked == true, Files = now };
+                w.DialogResult = true;
+            }));
+            w.Content = panel;
+            w.ShowDialog();
+            return result;
+        }
+
         public static void Info(Window owner, string title, string text, bool danger = false) =>
             Confirm(owner, title, text, "OK", danger, null);
 

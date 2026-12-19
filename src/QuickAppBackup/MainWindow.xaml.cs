@@ -53,6 +53,7 @@ namespace QuickAppBackup
         public void SetBackup(BackupInfo b, SyncState state)
         {
             Sync = state;
+            Newest = b;
             if (b != null)
             {
                 Backup = $"Backed up {b.Created:d MMM yyyy, HH:mm}" + (b.Mine ? "" : " on " + b.Machine);
@@ -70,6 +71,13 @@ namespace QuickAppBackup
                 case SyncState.Unknown: State = "Can't compare"; break;
             }
         }
+
+        /// <summary>There's something to look at when clicking the state.</summary>
+        public bool CanShowChanges => Plan != null && Plan.Found && Newest != null &&
+            (Sync == SyncState.PcNewer || Sync == SyncState.BackupNewer || Sync == SyncState.Conflict || Sync == SyncState.NoFingerprint);
+        public string StateTip => CanShowChanges ? "Click to see what's different" : null;
+        /// <summary>The backup it was compared with.</summary>
+        public BackupInfo Newest;
 
         public bool Checked
         {
@@ -91,6 +99,7 @@ namespace QuickAppBackup
         string restoreFile;
         bool busy;
         UpdateInfo update;
+        AppCloser closer = new AppCloser();
         /// <summary>Set while ticks come from a suggestion, so they aren't saved as the user's own choice.</summary>
         bool suggesting;
         /// <summary>The tab the rows in the list belong to.</summary>
@@ -106,7 +115,13 @@ namespace QuickAppBackup
             FitToScreen();
             ThemeManager.Attach(this);
             AppList.ItemsSource = rows;
-            PreviewKeyDown += async (s, e) => { if (e.Key == Key.F5) { e.Handled = true; await Reload(); } };
+            System.Windows.Data.CollectionViewSource.GetDefaultView(rows).Filter = o => Matches((AppRow)o);
+            PreviewKeyDown += async (s, e) =>
+            {
+                if (e.Key == Key.F5) { e.Handled = true; await Reload(); }
+                else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; SearchBox.Focus(); SearchBox.SelectAll(); }
+                else if (e.Key == Key.Escape && SearchBox.Text.Length > 0) { e.Handled = true; SearchBox.Clear(); }
+            };
             Loaded += async (s, e) =>
             {
                 var check = Task.Run(() => UpdateChecker.CheckAsync());
@@ -119,15 +134,24 @@ namespace QuickAppBackup
             };
             Closing += (s, e) =>
             {
-                if (!busy) return;
-                e.Cancel = true;
-                StatusText.Text = "Please wait until this is finished.";
+                if (busy)
+                {
+                    e.Cancel = true;
+                    StatusText.Text = "Please wait until this is finished.";
+                    return;
+                }
+                settings.WindowMaximized = WindowState == WindowState.Maximized;
+                var size = RestoreBounds; // the size when not maximized or minimized
+                if (!size.IsEmpty) { settings.WindowWidth = Math.Round(size.Width); settings.WindowHeight = Math.Round(size.Height); }
+                Save();
             };
         }
 
-        /// <summary>The default size is for a large monitor, so make it smaller on one where it doesn't fit. Windows opens on the one with the mouse.</summary>
+        /// <summary>Uses the last size, or the default one for a large monitor. Makes it smaller on a monitor where it doesn't fit. Windows opens on the one with the mouse.</summary>
         void FitToScreen()
         {
+            if (settings.WindowWidth > 0 && settings.WindowHeight > 0) { Width = settings.WindowWidth; Height = settings.WindowHeight; }
+            if (settings.WindowMaximized) WindowState = WindowState.Maximized;
             double scale = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width / SystemParameters.PrimaryScreenWidth;
             var area = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
             Width = Math.Max(MinWidth, Math.Min(Width, area.Width / scale - 40));
@@ -149,7 +173,7 @@ namespace QuickAppBackup
                 rowsAreRestore = Restoring;
                 var list = Restoring ? await LoadBackup() : await Task.Run(() => ScanApps());
                 rows.Clear();
-                foreach (var r in list)
+                foreach (var r in list.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase))
                 {
                     r.PropertyChanged += Row_Changed;
                     rows.Add(r);
@@ -240,9 +264,8 @@ namespace QuickAppBackup
             string file = restoreFile;
             var list = await Task.Run(() =>
             {
-                var order = engine.AllApps().Select(a => a.id).ToList();
                 var found = file != null ? Engine.Infos(Engine.ReadManifest(file), file)
-                    : Engine.LastBackups(settings.BackupFolder).Values.OrderBy(b => order.IndexOf(b.App.Id) < 0 ? int.MaxValue : order.IndexOf(b.App.Id)).ToList();
+                    : Engine.LastBackups(settings.BackupFolder).Values.ToList();
                 var mine = Engine.LastBackups(settings.BackupFolder, true);
                 return found.AsParallel().AsOrdered().Select(b => RestoreRow(b, mine.TryGetValue(b.App.Id, out var own) ? own : null)).ToList();
             });
@@ -267,7 +290,8 @@ namespace QuickAppBackup
             {
                 var def = engine.FindApp(a);
                 // Not in the list here: a browser profile that doesn't exist on this PC, for example.
-                state = def == null ? SyncState.Missing : engine.Compare(engine.MakePlan(def), b, mine);
+                if (def == null) state = SyncState.Missing;
+                else { row.Plan = engine.MakePlan(def); state = engine.Compare(row.Plan, b, mine); }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
             row.SetBackup(b, state);
@@ -328,6 +352,10 @@ namespace QuickAppBackup
             BtnNewest.Visibility = restore && restoreFile != null ? Visibility.Visible : Visibility.Collapsed;
             BtnBrowse.Content = restore ? "Choose file..." : "Change...";
             BtnGo.Content = restore ? (n == 1 ? "Restore 1 app" : $"Restore {n} apps") : (n == 1 ? "Back up 1 app" : $"Back up {n} apps");
+            int hidden = rows.Count(r => r.Checked && r.Available && !Matches(r));
+            if (hidden > 0) BtnGo.Content += $" ({hidden} hidden by the search)";
+            BtnCleanUp.Visibility = vis;
+            BtnUndo.Visibility = restore && engine.UndoFile != null ? Visibility.Visible : Visibility.Collapsed;
             if (!restore) SideInfo.Text = "Everything goes into one zip file. It can contain private data such as your Syncthing key and ShareX logins, so keep it somewhere safe.";
             SideWarning.Text = !restore && OnSystemDrive(settings.BackupFolder)
                 ? "This folder is on your Windows drive. A clean install will erase it, so copy the backup somewhere else or change the folder." : "";
@@ -335,13 +363,16 @@ namespace QuickAppBackup
             if (!busy) ShowEmpty(restore && rows.Count == 0 ? $"No backups in {settings.BackupFolder}. Use Choose file, or set the folder with your backups on the Back up tab." : null);
             else ShowEmpty(rows.Count > 0 ? null : restore ? "Reading backup..." : "Looking for your apps...");
 
+            if (!busy && rows.Count > 0 && !rows.Any(Matches)) ShowEmpty("No app matches the search.");
+
             var sel = restore ? null : Selected;
+            BtnChanges.Visibility = Selected?.CanShowChanges == true ? Visibility.Visible : Visibility.Collapsed;
             BtnAdd.Visibility = vis;
             BtnEdit.Visibility = BtnRemove.Visibility = sel?.Def?.custom == true ? Visibility.Visible : Visibility.Collapsed;
             BtnExport.Visibility = sel?.Def?.items.Any(i => i.kind == "export") == true ? Visibility.Visible : Visibility.Collapsed;
             BtnFolder.Visibility = (restore ? Selected?.Saved?.Exe : sel?.Def?.exe) != null ? Visibility.Visible : Visibility.Collapsed;
 
-            foreach (var b in new UIElement[] { BtnRefresh, TabBackup, TabRestore, BtnAll, BtnNone, BtnAdd, BtnEdit, BtnRemove, BtnExport, BtnFolder, BtnBrowse, BtnNewest, BtnTipSelect, BtnTipRestore })
+            foreach (var b in new UIElement[] { BtnRefresh, TabBackup, TabRestore, BtnAll, BtnNone, BtnAdd, BtnEdit, BtnRemove, BtnExport, BtnFolder, BtnBrowse, BtnNewest, BtnTipSelect, BtnTipRestore, BtnCleanUp, BtnUndo, BtnChanges })
                 b.IsEnabled = !busy;
             AppList.Tag = !busy; // the list can still be read and scrolled while busy, only its checkboxes are locked
             BtnGo.IsEnabled = !busy && n > 0;
@@ -384,6 +415,67 @@ namespace QuickAppBackup
         {
             restoreFile = null;
             TabRestore.IsChecked = true;
+        }
+
+        // ------------------------------------------------------------------ search
+
+        bool Matches(AppRow r) => SearchBox.Text.Trim().Split(' ').All(w => r.Name.IndexOf(w, StringComparison.CurrentCultureIgnoreCase) >= 0);
+
+        void Search_Changed(object sender, TextChangedEventArgs e)
+        {
+            SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            System.Windows.Data.CollectionViewSource.GetDefaultView(rows).Refresh();
+            UpdateUi();
+        }
+
+        // ------------------------------------------------------------------ what's different
+
+        async void Changes_Click(object sender, RoutedEventArgs e) => await ShowChanges(Selected);
+
+        async void State_Click(object sender, MouseButtonEventArgs e) => await ShowChanges((sender as FrameworkElement)?.DataContext as AppRow);
+
+        async Task ShowChanges(AppRow row)
+        {
+            if (busy || row == null || !row.CanShowChanges) return;
+            List<Change> changes = null;
+            string error = null, status = StatusText.Text;
+            SetBusy(true, "Comparing " + row.Name + "...");
+            try { changes = await Task.Run(() => Engine.Changes(engine.MakePlan(row.Plan.App), row.Newest)); }
+            catch (Exception ex) { error = ex.Message; }
+            finally { SetBusy(false, status); }
+            if (error != null) Dialogs.Info(this, "Couldn't compare", error);
+            else Dialogs.Changes(this, row.Name, $"{row.Newest.Created:d MMM yyyy, HH:mm}", changes);
+        }
+
+        // ------------------------------------------------------------------ cleaning up and undoing
+
+        async void CleanUp_Click(object sender, RoutedEventArgs e)
+        {
+            var c = Dialogs.CleanUp(this, settings.BackupFolder, settings.KeepBackups);
+            if (c == null) return;
+            settings.KeepBackups = c.Always ? c.Keep : 0;
+            Save();
+            if (c.Files.Count == 0) return;
+            await Work("Cleaning up...", async log =>
+            {
+                await Task.Run(() => Cleanup.Recycle(c.Files.Select(f => f.FullName)));
+                Log($"Moved {c.Files.Count} old {(c.Files.Count == 1 ? "file" : "files")} to the Recycle Bin.", "Text", true);
+                StatusText.Text = "Cleaned up.";
+            });
+            await Reload(StatusText.Text);
+        }
+
+        async void Undo_Click(object sender, RoutedEventArgs e)
+        {
+            string file = engine.UndoFile;
+            if (file == null) { UpdateUi(); return; }
+            List<BackupInfo> saved;
+            try { saved = Engine.Infos(Engine.ReadManifest(file), file); }
+            catch (Exception ex) { Dialogs.Info(this, "Couldn't open the file", ex.Message, true); return; }
+            if (!Dialogs.Confirm(this, "Undo last restore",
+                $"This brings back the settings from before the restore on {saved[0].Created:d MMM yyyy, HH:mm} for: {string.Join(", ", saved.Select(b => b.App.Name).OrderBy(n => n))}.\r\n\r\n" +
+                "Anything changed since then in these apps is replaced. Apps that had no settings before the restore stay as they are, and so do firewall rules and extensions.", "Undo")) return;
+            await DoRestore(saved, "Undone for");
         }
 
         async void Newest_Click(object sender, RoutedEventArgs e)
@@ -452,8 +544,8 @@ namespace QuickAppBackup
             e.Handled = true;
         }
 
-        void All_Click(object sender, RoutedEventArgs e) { foreach (var r in rows.Where(r => r.Available)) r.Checked = true; }
-        void None_Click(object sender, RoutedEventArgs e) { foreach (var r in rows) r.Checked = false; }
+        void All_Click(object sender, RoutedEventArgs e) { foreach (var r in rows.Where(r => r.Available && Matches(r))) r.Checked = true; }
+        void None_Click(object sender, RoutedEventArgs e) { foreach (var r in rows.Where(Matches)) r.Checked = false; }
 
         async void Add_Click(object sender, RoutedEventArgs e)
         {
@@ -550,17 +642,41 @@ namespace QuickAppBackup
             if (Restoring) await RunRestore(chosen); else await RunBackup(chosen);
         }
 
-        /// <summary>Asks the user to close programs until none are left. Returns false if they give up.</summary>
-        bool WaitForClosed(Func<List<string>> blockers, string why)
+        /// <summary>Gets programs out of the way, by the app or by the user. Returns false if the user cancels.</summary>
+        async Task<bool> WaitForClosed(Func<List<string>> blockers, string why)
         {
+            closer = new AppCloser();
             while (true)
             {
-                var list = blockers();
+                List<string> list;
+                SetBusy(true, "Checking for open apps..."); // also keeps a second click from starting this twice
+                try { list = await Task.Run(blockers); } finally { SetBusy(false, ""); }
                 if (list.Count == 0) return true;
-                if (!Dialogs.Confirm(this, "Close these first",
-                    $"{why}\r\n\r\n{string.Join("\r\n", list)}\r\n\r\nCheck the icons next to the clock too.", "I've closed them"))
-                    return false;
+                int choice = Dialogs.Choose(this, "Close these first",
+                    $"{why}\r\n\r\n{string.Join("\r\n", list)}\r\n\r\nThe app can close them and start them again afterwards. Save your work in them first.",
+                    "Close them for me", "I've closed them");
+                if (choice == 0) { ReopenClosed(); return false; }
+                if (choice == 2) continue;
+
+                SetBusy(true, "Closing " + string.Join(", ", list) + "...");
+                var left = await Task.Run(() => closer.Close(list, 8));
+                SetBusy(false, "");
+                if (left.Count == 0) continue;
+                if (!Dialogs.Confirm(this, "Still running",
+                    $"These didn't close:\r\n\r\n{string.Join("\r\n", left)}\r\n\r\nThey may be waiting for you to save something, or only have an icon next to the clock. " +
+                    "Ending them loses anything that isn't saved.", "End them", true, "Back")) continue;
+                SetBusy(true, "Ending " + string.Join(", ", left) + "...");
+                left = await Task.Run(() => closer.Force(left, 8));
+                SetBusy(false, "");
+                if (left.Count > 0)
+                    Dialogs.Info(this, "Couldn't end these", $"{string.Join("\r\n", left)}\r\n\r\nThey probably run as administrator. Please close them yourself, usually from the icon next to the clock.");
             }
+        }
+
+        void ReopenClosed()
+        {
+            var failed = closer.Reopen();
+            if (failed.Count > 0) Log("Couldn't start again: " + string.Join(", ", failed), "Warning");
         }
 
         async Task RunBackup(List<AppRow> chosen)
@@ -569,8 +685,7 @@ namespace QuickAppBackup
             if (older.Count > 0 && !Dialogs.Confirm(this, "A backup is newer",
                 $"There's a backup with settings that aren't on this PC for: {string.Join(", ", older)}.\r\n\r\n" +
                 "Backing up now makes this PC's settings the newest. The other backup isn't deleted, but you'd have to pick its file by hand to restore it.", "Back up anyway", true)) return;
-            if (!WaitForClosed(() => chosen.Where(r => Engine.BackupBlocked(r.Plan))
-                                           .Select(r => r.Id == "bonjourr" || r.Id.StartsWith("browser-") ? r.Name + " (close your browser)" : r.Name).ToList(),
+            if (!await WaitForClosed(() => chosen.SelectMany(r => Engine.BackupBlockers(r.Plan)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                                "These keep their data in a database that can't be copied while they're open:")) return;
             await Work("Backing up...", async log =>
             {
@@ -581,8 +696,20 @@ namespace QuickAppBackup
                 ShowResult(r2, "Backed up");
                 StatusText.Text = $"Saved {Path.GetFileName(r2.File)} ({Fmt.Size(new FileInfo(r2.File).Length)})";
                 restoreFile = null; // the Restore tab goes back to the newest ones
+                if (settings.KeepBackups > 0)
+                {
+                    var old = await Task.Run(() => Cleanup.Find(folder, settings.KeepBackups));
+                    if (old.Count > 0)
+                        try
+                        {
+                            await Task.Run(() => Cleanup.Recycle(old.Select(f => f.FullName)));
+                            Log($"Moved {old.Count} old {(old.Count == 1 ? "file" : "files")} to the Recycle Bin.");
+                        }
+                        catch (IOException ex) { Log(ex.Message, "Warning"); }
+                }
             });
             await Reload(StatusText.Text);
+            ReopenClosed();
         }
 
         async Task RunRestore(List<AppRow> chosen)
@@ -594,28 +721,35 @@ namespace QuickAppBackup
                 $"This replaces the current settings of: {names}.\r\n\r\nThe current ones are saved to a separate backup first." +
                 (newerHere.Count > 0 ? $"\r\n\r\nThis PC has changes that aren't in the backup for: {string.Join(", ", newerHere)}." : "") +
                 (firewall ? "\r\n\r\nAll firewall rules on this PC are replaced by the ones in the backup." : ""), "Restore", firewall || newerHere.Count > 0)) return;
-            if (!WaitForClosed(() => chosen.SelectMany(r => engine.RestoreBlockers(r.Saved)).Distinct().ToList(),
-                               "These would overwrite the restored settings when they close:")) return;
+            await DoRestore(chosen.Select(r => r.Newest).ToList(), "Restored");
+        }
 
+        async Task DoRestore(List<BackupInfo> chosen, string verb)
+        {
+            if (!await WaitForClosed(() => chosen.SelectMany(b => engine.RestoreBlockers(b.App)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                                     "These would overwrite the restored settings when they close:")) return;
+            var pages = new List<OpenPage>();
             await Work("Restoring...", async log =>
             {
-                var files = chosen.ToDictionary(r => r.Id, r => r.File);
+                var files = chosen.ToDictionary(b => b.App.Id, b => b.File);
                 // On a new PC the usual backup folder may be on a drive that isn't there.
                 string folder = Directory.Exists(settings.BackupFolder) ? settings.BackupFolder : Path.GetDirectoryName(chosen[0].File);
                 var r2 = await Task.Run(() => engine.Restore(files, folder, log));
 
                 // Apps the user added on the old PC come along.
-                foreach (var def in chosen.Select(r => r.Saved.Custom).Where(d => d != null && settings.CustomApps.All(c => c.id != d.id)))
+                foreach (var def in chosen.Select(b => b.App.Custom).Where(d => d != null && settings.CustomApps.All(c => c.id != d.id)))
                     settings.CustomApps.Add(def);
                 Save();
-                ShowResult(r2, "Restored");
-                if (r2.SafetyFile != null) Log("To go back, restore " + Path.GetFileName(r2.SafetyFile) + ".", "Text", true);
+                ShowResult(r2, verb);
+                if (engine.UndoFile != null) Log("If something's wrong, use Undo last restore.", "Text", true);
                 StatusText.Text = "Restore finished.";
-                foreach (var page in r2.Apps.Select(a => a.Open).Where(p => p != null))
-                    if (Dialogs.Confirm(this, page.Title, "Some things have to be added again by hand, like extensions. Open the page that lists them now?", "Open", false, "Later"))
-                        Process.Start(new ProcessStartInfo(page.Exe, page.Args) { UseShellExecute = false });
+                pages.AddRange(r2.Apps.Select(a => a.Open).Where(p => p != null));
             });
             await Reload(StatusText.Text);
+            ReopenClosed();
+            foreach (var page in pages)
+                if (Dialogs.Confirm(this, page.Title, "Some things have to be added again by hand, like extensions. Open the page that lists them now?", "Open", false, "Later"))
+                    Process.Start(new ProcessStartInfo(page.Exe, page.Args) { UseShellExecute = false });
         }
 
         async Task Work(string title, Func<Action<string>, Task> work)

@@ -96,6 +96,13 @@ namespace QuickAppBackup.Core
         public Dictionary<string, string> InstallDirs { get; set; } = new Dictionary<string, string>();
         /// <summary>App id -> export file picked by hand.</summary>
         public Dictionary<string, string> ExportFiles { get; set; } = new Dictionary<string, string>();
+        /// <summary>Windows installation -> the BeforeRestore_ file of the last restore there.</summary>
+        public Dictionary<string, string> Undo { get; set; } = new Dictionary<string, string>();
+        /// <summary>Backups to keep when cleaning up after each backup. 0: never clean up by itself.</summary>
+        public int KeepBackups { get; set; }
+        public double WindowWidth { get; set; }
+        public double WindowHeight { get; set; }
+        public bool WindowMaximized { get; set; }
         /// <summary>Windows installation and app id -> what was restored there last.</summary>
         public Dictionary<string, SyncRecord> Synced { get; set; } = new Dictionary<string, SyncRecord>();
         public List<AppDef> CustomApps { get; set; } = new List<AppDef>();

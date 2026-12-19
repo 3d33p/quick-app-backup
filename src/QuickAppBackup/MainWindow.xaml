@@ -31,6 +31,11 @@
       <StackPanel Orientation="Horizontal">
         <RadioButton x:Name="TabBackup" Style="{StaticResource Tab}" Content="Back up" IsChecked="True" Checked="Tab_Checked"/>
         <RadioButton x:Name="TabRestore" Style="{StaticResource Tab}" Content="Restore" Checked="Tab_Checked"/>
+        <Grid Width="260" Margin="12,0,0,0" VerticalAlignment="Center">
+          <TextBox x:Name="SearchBox" TextChanged="Search_Changed" ToolTip="Ctrl+F. Esc clears it."/>
+          <TextBlock x:Name="SearchHint" Text="Search apps" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                     Foreground="{DynamicResource SubText}"/>
+        </Grid>
       </StackPanel>
     </DockPanel>
 
@@ -97,13 +102,17 @@
                 </StackPanel>
                 <StackPanel Grid.Column="2" Margin="16,0,4,0" VerticalAlignment="Center" MinWidth="190">
                   <TextBlock Text="{Binding Size}" TextAlignment="Right"/>
-                  <TextBlock Text="{Binding State}" FontSize="12" FontWeight="SemiBold" Margin="0,2,0,0" TextAlignment="Right">
+                  <TextBlock Text="{Binding State}" ToolTip="{Binding StateTip}" MouseLeftButtonUp="State_Click" FontSize="12" FontWeight="SemiBold" Margin="0,2,0,0" TextAlignment="Right">
                     <TextBlock.Style>
                       <Style TargetType="TextBlock">
                         <Setter Property="Foreground" Value="{DynamicResource SubText}"/>
                         <Style.Triggers>
                           <DataTrigger Binding="{Binding State}" Value="">
                             <Setter Property="Visibility" Value="Collapsed"/>
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding CanShowChanges}" Value="True">
+                            <Setter Property="Cursor" Value="Hand"/>
+                            <Setter Property="TextDecorations" Value="Underline"/>
                           </DataTrigger>
                           <DataTrigger Binding="{Binding StateLevel}" Value="Good">
                             <Setter Property="Foreground" Value="{DynamicResource Good}"/>
@@ -138,6 +147,7 @@
       <Button x:Name="BtnAdd" Content="Add app..." Click="Add_Click"/>
       <Button x:Name="BtnEdit" Content="Edit..." Click="Edit_Click"/>
       <Button x:Name="BtnRemove" Content="Remove" Style="{StaticResource DangerButton}" Click="Remove_Click"/>
+      <Button x:Name="BtnChanges" Content="What's different?" Click="Changes_Click" ToolTip="Show what differs between this PC and the backup"/>
       <Button x:Name="BtnFolder" Content="Set folder..." Click="Folder_Click" ToolTip="Show where this app is installed"/>
       <Button x:Name="BtnExport" Content="Choose export file..." Click="Export_Click" ToolTip="Pick the file you exported from this app"/>
     </WrapPanel>
@@ -149,11 +159,13 @@
         <StackPanel DockPanel.Dock="Top">
           <TextBlock x:Name="SideTitle" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
           <TextBox x:Name="PathBox" IsReadOnly="True"/>
-          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+          <WrapPanel Margin="0,8,0,0">
             <Button x:Name="BtnBrowse" Content="Change..." Click="Browse_Click"/>
             <Button x:Name="BtnNewest" Content="Use newest" Click="Newest_Click" ToolTip="Take the newest backup of each app again"/>
             <Button x:Name="BtnOpen" Content="Open folder" Click="Open_Click"/>
-          </StackPanel>
+            <Button x:Name="BtnCleanUp" Content="Clean up..." Click="CleanUp_Click" ToolTip="Remove old backups"/>
+            <Button x:Name="BtnUndo" Content="Undo last restore" Click="Undo_Click"/>
+          </WrapPanel>
           <TextBlock x:Name="SideInfo" TextWrapping="Wrap" Foreground="{DynamicResource SubText}" FontSize="12" Margin="0,2,0,0"/>
           <TextBlock x:Name="SideWarning" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" FontSize="12" Margin="0,8,0,0"/>
         </StackPanel>
