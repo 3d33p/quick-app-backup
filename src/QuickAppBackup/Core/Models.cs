@@ -112,6 +112,7 @@ namespace QuickAppBackup.Core
         /// <summary>Windows installation and app id -> what was restored there last.</summary>
         public Dictionary<string, SyncRecord> Synced { get; set; } = new Dictionary<string, SyncRecord>();
         public List<AppDef> CustomApps { get; set; } = new List<AppDef>();
+        public ScheduleSettings Schedule { get; set; } = new ScheduleSettings();
     }
 
     public static class Fmt

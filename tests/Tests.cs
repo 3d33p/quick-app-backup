@@ -54,7 +54,7 @@ static class Tests
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, MediaAndKeys, Firefox, FolderGuess, ListDetails, Comparing, CleaningUp, WhatChanged, ClosingApps })
+            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, MediaAndKeys, Scheduling, Firefox, FolderGuess, ListDetails, Comparing, CleaningUp, WhatChanged, ClosingApps })
             {
                 Console.WriteLine(t.Method.Name);
                 try { t(); } catch (Exception ex) { Check(false, "threw " + ex); }
@@ -711,6 +711,57 @@ static class Tests
         Check(File.ReadAllText(P(tmm2, "data", "movies.db")) == "movies" && File.ReadAllText(P(every2, "Run History.csv")) == "r"
               && File.ReadAllText(F("%USERPROFILE%", ".ssh", "id_open")) == OpenSshKey("none") && File.Exists(F("%USERPROFILE%", ".gitignore_global")), "to the right places, keys unchanged");
         Check(PathFixer.IsText(F("%USERPROFILE%", ".gitconfig")) && PathFixer.IsText(".gitconfig-work"), "paths in .gitconfig are adjusted");
+    }
+
+    static void Scheduling()
+    {
+        var s = new ScheduleSettings();
+        var wed = new DateTime(2026, 12, 23, 21, 0, 0);
+        Check(ScheduledTask.NextRun(s, wed) == new DateTime(2026, 12, 24, 20, 0, 0) && ScheduledTask.NextRun(s, wed.AddHours(-2)) == new DateTime(2026, 12, 23, 20, 0, 0), "every day: today or tomorrow");
+        s.Day = (int)DayOfWeek.Monday;
+        Check(ScheduledTask.NextRun(s, wed) == new DateTime(2026, 12, 28, 20, 0, 0), "every Monday");
+        string xml = ScheduledTask.Xml(s, @"D:\Apps\Q & A\QuickAppBackup.exe", "S-1-5-21-1", wed);
+        Check(xml.Contains("<Monday />") && xml.Contains("<StartBoundary>2026-12-28T20:00:00</StartBoundary>") && xml.Contains("<StartWhenAvailable>true</StartWhenAvailable>")
+              && xml.Contains(@"<Command>D:\Apps\Q &amp; A\QuickAppBackup.exe</Command>") && xml.Contains("<Arguments>--scheduled</Arguments>")
+              && xml.Contains("<LogonType>InteractiveToken</LogonType>") && xml.Contains("<RunLevel>LeastPrivilege</RunLevel>"), "task: as the user, catches up, starts the exe");
+        Check(Json.Read<Settings>("{}").Schedule.OnlyChanged && Json.Read<Settings>("{}").Schedule.Hour == 20, "old settings files get the defaults");
+
+        UsePc("sched", "bob");
+        Engine.WindowsId = "ME";
+        try
+        {
+            string sharex = F("%DOCUMENTS%", "ShareX", "a.json"), nomacs = F("%APPDATA%", "nomacs", "Image Lounge", "settings.ini");
+            Put(sharex, "1");
+            Put(nomacs, "n");
+            string folder = P(root, "scheduled");
+            var set = new Settings { BackupFolder = folder };
+            var e = NewEngine(set);
+            set.Schedule.Unticked = e.AllApps().Select(a => a.id).Where(id => id != "sharex" && id != "nomacs" && id != "firewall").ToList();
+            var r = e.RunScheduled(Quiet);
+            Check(r.Result == ScheduleRun.Done && Engine.ReadManifest(r.File).Apps.Count == 2, "saves the ticked apps, never the firewall " + r.Summary + string.Join("; ", r.Problems));
+            r = e.RunScheduled(Quiet);
+            Check(r.Result == ScheduleRun.Nothing && r.File == null, "no new file when nothing changed: " + r.Summary);
+            Put(nomacs, "m");
+            r = e.RunScheduled(Quiet);
+            Check(r.Result == ScheduleRun.Done && Engine.ReadManifest(r.File).Apps.Single().Id == "nomacs", "only what changed");
+            set.Schedule.OnlyChanged = false;
+            r = e.RunScheduled(Quiet);
+            Check(Engine.ReadManifest(r.File).Apps.Count == 2, "or everything, if wanted");
+
+            Engine.WindowsId = "OTHER";
+            Put(sharex, "2");
+            e.Backup(Plans(e, "sharex"), folder, Quiet);
+            Engine.WindowsId = "ME";
+            Put(sharex, "1");
+            set.Schedule.OnlyChanged = true;
+            r = e.RunScheduled(Quiet);
+            Check(r.Result == ScheduleRun.Warning && r.File == null && r.Problems.Single().StartsWith("ShareX: skipped"), "doesn't bury a newer backup from another PC " + string.Join("; ", r.Problems));
+
+            var gone = NewEngine(new Settings { BackupFolder = P(root, "unplugged", "Backups"), Schedule = set.Schedule }).RunScheduled(Quiet);
+            Check(gone.Result == ScheduleRun.Failed && gone.Summary.Contains("isn't there"), "a missing drive fails clearly");
+            Check(Json.Read<List<ScheduleRun>>(Json.Write(new List<ScheduleRun> { r })).Single().Problems.Count == 1, "runs are kept as JSON");
+        }
+        finally { Engine.WindowsId = null; }
     }
 
     static void RegistryAndCustom()

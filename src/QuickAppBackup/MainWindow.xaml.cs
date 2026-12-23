@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using QuickAppBackup.Core;
 using QuickAppBackup.UI;
 
@@ -103,9 +104,19 @@ namespace QuickAppBackup
         /// <summary>Set while ticks come from a suggestion, so they aren't saved as the user's own choice.</summary>
         bool suggesting;
         /// <summary>The tab the rows in the list belong to.</summary>
-        bool rowsAreRestore;
+        string rowsTab;
+        /// <summary>The scheduled task as Windows has it, or null. Read when the Schedule tab loads.</summary>
+        ScheduledTask.Info task;
+        List<ScheduleRun> runs = new List<ScheduleRun>();
+        bool loadingSchedule;
+        DispatcherTimer runWatch;
+        static readonly string ExePath = Process.GetCurrentProcess().MainModule.FileName;
 
         bool Restoring => TabRestore.IsChecked == true;
+        bool Scheduling => TabSchedule.IsChecked == true;
+        string Tab => Restoring ? "restore" : Scheduling ? "schedule" : "backup";
+        /// <summary>The task starts the exe from a place it isn't any more.</summary>
+        bool TaskMoved => task != null && !string.Equals(task.Command, ExePath, StringComparison.OrdinalIgnoreCase);
         AppRow Selected => AppList.SelectedItem as AppRow;
 
         public MainWindow()
@@ -113,6 +124,7 @@ namespace QuickAppBackup
             engine = new Engine(settings);
             InitializeComponent();
             FitToScreen();
+            FillSchedule();
             ThemeManager.Attach(this);
             AppList.ItemsSource = rows;
             System.Windows.Data.CollectionViewSource.GetDefaultView(rows).Filter = o => Matches((AppRow)o);
@@ -169,9 +181,16 @@ namespace QuickAppBackup
             try
             {
                 // On the same tab the old list stays until the new one is ready, so nothing flashes.
-                if (rowsAreRestore != Restoring) { rows.Clear(); UpdateUi(); }
-                rowsAreRestore = Restoring;
-                var list = Restoring ? await LoadBackup() : await Task.Run(() => ScanApps());
+                string tab = Tab;
+                if (rowsTab != tab) { rows.Clear(); UpdateUi(); }
+                rowsTab = tab;
+                bool schedule = Scheduling;
+                if (schedule)
+                {
+                    task = await Task.Run(() => ScheduledTask.Read());
+                    runs = SettingsStore.LoadRuns();
+                }
+                var list = Restoring ? await LoadBackup() : await Task.Run(() => ScanApps(schedule));
                 rows.Clear();
                 foreach (var r in list.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase))
                 {
@@ -179,6 +198,7 @@ namespace QuickAppBackup
                     rows.Add(r);
                 }
                 AppList.SelectedItem = rows.FirstOrDefault(r => r.Id == keep);
+                if (schedule) ShowRuns();
                 StatusText.Text = status ?? (Restoring ? "" : $"{rows.Count(r => r.Available)} of {rows.Count} apps found on this PC.");
             }
             catch (Exception ex)
@@ -191,7 +211,8 @@ namespace QuickAppBackup
             if (error != null) ShowEmpty(error); // after SetBusy, which puts the standard text there
         }
 
-        List<AppRow> ScanApps()
+        /// <param name="schedule">For the Schedule tab, which has its own ticks.</param>
+        List<AppRow> ScanApps(bool schedule)
         {
             var apps = engine.AllApps();
             var list = new AppRow[apps.Count];
@@ -204,17 +225,18 @@ namespace QuickAppBackup
                 mine.TryGetValue(id, out var own);
                 try
                 {
-                    list[i] = BackupRow(engine.MakePlan(apps[i]));
+                    list[i] = BackupRow(engine.MakePlan(apps[i]), schedule);
                     list[i].SetBackup(b, engine.Compare(list[i].Plan, b, own));
                     // Saving these would turn this PC's settings into the newest backup and hide the one worth restoring.
-                    if (list[i].Sync == SyncState.BackupNewer || list[i].Sync == SyncState.Conflict) list[i].Checked = false;
+                    // A scheduled run skips them by itself, so the Schedule tab keeps its ticks.
+                    if (!schedule && (list[i].Sync == SyncState.BackupNewer || list[i].Sync == SyncState.Conflict)) list[i].Checked = false;
                 }
                 catch (Exception ex) { list[i] = new AppRow { Id = apps[i].id, Name = apps[i].name, Def = apps[i], Detail = ex.Message, Level = "Danger" }; }
             });
             return list.ToList();
         }
 
-        AppRow BackupRow(Plan plan)
+        AppRow BackupRow(Plan plan, bool schedule = false)
         {
             var row = new AppRow
             {
@@ -222,7 +244,14 @@ namespace QuickAppBackup
                 Size = plan.Found && plan.Bytes > 0 ? Fmt.Size(plan.Bytes) : "",
             };
             row.SetLocations(Engine.Locations(plan));
-            row.Checked = plan.Found && !settings.Unticked.Contains(row.Id) && (plan.OpenKeys.Count == 0 || settings.SaveOpenKeys);
+            var unticked = schedule ? settings.Schedule.Unticked : settings.Unticked;
+            row.Checked = plan.Found && !unticked.Contains(row.Id) && (plan.OpenKeys.Count == 0 || settings.SaveOpenKeys);
+            if (schedule && plan.App.items.Any(i => i.kind == "firewall"))
+            {
+                row.Available = row.Checked = false;
+                row.Detail = "Needs administrator permission, so it can only be backed up by hand.";
+                return row;
+            }
             if (plan.NeedsExport != null)
             {
                 row.Detail = $"Needs a file only the app can make. In {row.Name}, use {plan.NeedsExport}, save to Documents, then refresh.";
@@ -318,9 +347,13 @@ namespace QuickAppBackup
             var r = (AppRow)sender;
             if (!Restoring && r.Available && !suggesting)
             {
-                settings.Unticked.Remove(r.Id);
-                if (!r.Checked) settings.Unticked.Add(r.Id);
+                var list = Scheduling ? settings.Schedule.Unticked : settings.Unticked;
+                list.Remove(r.Id);
+                if (!r.Checked) list.Add(r.Id);
                 Save();
+                // Asked after the click is handled, so taking the tick away again works.
+                if (Scheduling && r.Checked && r.Plan?.OpenKeys.Count > 0 && !settings.SaveOpenKeys)
+                    Dispatcher.BeginInvoke(new Action(() => { if (!AllowOpenKeys(new[] { r })) r.Checked = false; }));
             }
             UpdateUi();
         }
@@ -348,22 +381,35 @@ namespace QuickAppBackup
         void UpdateUi()
         {
             if (BtnGo == null) return; // still loading the window
-            bool restore = Restoring;
+            bool restore = Restoring, schedule = Scheduling;
             int n = rows.Count(r => r.Checked && r.Available);
             var vis = restore ? Visibility.Collapsed : Visibility.Visible;
 
-            SideTitle.Text = restore ? "Restore from" : "Save to";
+            SideTitle.Text = restore ? "Restore from" : schedule ? "Back up to" : "Save to";
+            SchedulePanel.Visibility = schedule ? Visibility.Visible : Visibility.Collapsed;
             PathBox.Text = restore ? restoreFile ?? "Newest backup of each app" : settings.BackupFolder ?? "";
             BtnNewest.Visibility = restore && restoreFile != null ? Visibility.Visible : Visibility.Collapsed;
             BtnBrowse.Content = restore ? "Choose file..." : "Change...";
             BtnGo.Content = restore ? (n == 1 ? "Restore 1 app" : $"Restore {n} apps") : (n == 1 ? "Back up 1 app" : $"Back up {n} apps");
             int hidden = rows.Count(r => r.Checked && r.Available && !Matches(r));
             if (hidden > 0) BtnGo.Content += $" ({hidden} hidden by the search)";
+            bool turnOff = schedule && task != null && !TaskMoved;
+            if (schedule) BtnGo.Content = turnOff ? "Turn off schedule" : task != null ? "Update schedule" : n == 1 ? "Turn on schedule for 1 app" : $"Turn on schedule for {n} apps";
+            BtnGo.Style = (Style)FindResource(turnOff ? "DangerButton" : "AccentButton");
             BtnCleanUp.Visibility = vis;
             BtnUndo.Visibility = restore && engine.UndoFile != null ? Visibility.Visible : Visibility.Collapsed;
-            if (!restore) SideInfo.Text = "Everything goes into one zip file. It can contain private data such as SSH keys, your Syncthing key and ShareX logins, so keep it somewhere safe.";
+            if (schedule) SideInfo.Text = "Windows Task Scheduler starts the backup, so nothing runs in the background in between. It runs while you're signed in, " +
+                "and as soon as it can if the PC was off or asleep. Apps that are open with a database, and apps with a newer backup from another PC, are skipped and tried next time.";
+            else if (!restore) SideInfo.Text = "Everything goes into one zip file. It can contain private data such as SSH keys, your Syncthing key and ShareX logins, so keep it somewhere safe.";
             SideWarning.Text = !restore && OnSystemDrive(settings.BackupFolder)
                 ? "This folder is on your Windows drive. A clean install will erase it, so copy the backup somewhere else or change the folder." : "";
+            if (schedule)
+            {
+                string w = TaskMoved ? $"Windows starts the backup from {task.Command}, but this copy of the app is in {Path.GetDirectoryName(ExePath)}. Click Update schedule to use this one."
+                    : task == null && settings.Schedule.On ? "The schedule was on, but isn't set up on this Windows installation. Turn it on again." : "";
+                SideWarning.Text = string.Join("\r\n\r\n", new[] { w, SideWarning.Text }.Where(t => t.Length > 0));
+                UpdateScheduleState();
+            }
 
             if (!busy) ShowEmpty(restore && rows.Count == 0 ? $"No backups in {settings.BackupFolder}. Use Choose file, or set the folder with your backups on the Back up tab." : null);
             else ShowEmpty(rows.Count > 0 ? null : restore ? "Reading backup..." : "Looking for your apps...");
@@ -376,12 +422,14 @@ namespace QuickAppBackup
             BtnEdit.Visibility = BtnRemove.Visibility = sel?.Def?.custom == true ? Visibility.Visible : Visibility.Collapsed;
             BtnExport.Visibility = sel?.Def?.items.Any(i => i.kind == "export") == true ? Visibility.Visible : Visibility.Collapsed;
             BtnFolder.Visibility = (restore ? Selected?.Saved?.Exe : sel?.Def?.exe) != null ? Visibility.Visible : Visibility.Collapsed;
+            BtnRunNow.Visibility = task != null && !TaskMoved ? Visibility.Visible : Visibility.Collapsed;
 
-            foreach (var b in new UIElement[] { BtnRefresh, TabBackup, TabRestore, BtnAll, BtnNone, BtnAdd, BtnEdit, BtnRemove, BtnExport, BtnFolder, BtnBrowse, BtnNewest, BtnTipSelect, BtnTipRestore, BtnCleanUp, BtnUndo, BtnChanges })
+            foreach (var b in new UIElement[] { BtnRefresh, TabBackup, TabRestore, BtnAll, BtnNone, BtnAdd, BtnEdit, BtnRemove, BtnExport, BtnFolder, BtnBrowse, BtnNewest, BtnTipSelect, BtnTipRestore, BtnCleanUp, BtnUndo, BtnChanges, TabSchedule, CmbDay, CmbTime, ChkChanged, ChkNotify, BtnRunNow })
                 b.IsEnabled = !busy;
             AppList.Tag = !busy; // the list can still be read and scrolled while busy, only its checkboxes are locked
-            BtnGo.IsEnabled = !busy && n > 0;
-            if (!busy) UpdateTip();
+            BtnGo.IsEnabled = !busy && (n > 0 || turnOff);
+            if (schedule) TipBar.Visibility = Visibility.Collapsed;
+            else if (!busy) UpdateTip();
             else if (rows.Count == 0) TipBar.Visibility = Visibility.Collapsed;
         }
 
@@ -642,9 +690,155 @@ namespace QuickAppBackup
 
         async void Go_Click(object sender, RoutedEventArgs e)
         {
+            if (Scheduling) { await RunSchedule(); return; }
             var chosen = rows.Where(r => r.Checked && r.Available).ToList();
             if (chosen.Count == 0) return;
             if (Restoring) await RunRestore(chosen); else await RunBackup(chosen);
+        }
+
+        // ------------------------------------------------------------------ schedule
+
+        static readonly DayOfWeek[] Week = { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday };
+
+        void FillSchedule()
+        {
+            loadingSchedule = true;
+            var s = settings.Schedule;
+            CmbDay.Items.Add("Every day");
+            foreach (var d in Week) CmbDay.Items.Add("Every " + d);
+            CmbDay.SelectedIndex = s.Day < 0 ? 0 : Array.IndexOf(Week, (DayOfWeek)s.Day) + 1;
+            for (int i = 0; i < 48; i++) CmbTime.Items.Add($"{i / 2:00}:{i % 2 * 30:00}");
+            CmbTime.SelectedIndex = Math.Max(0, Math.Min(47, s.Hour * 2 + s.Minute / 30));
+            ChkChanged.IsChecked = s.OnlyChanged;
+            ChkNotify.IsChecked = s.Notify;
+            loadingSchedule = false;
+        }
+
+        async void ScheduleWhen_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (loadingSchedule || CmbDay.SelectedIndex < 0 || CmbTime.SelectedIndex < 0) return;
+            var s = settings.Schedule;
+            s.Day = CmbDay.SelectedIndex == 0 ? -1 : (int)Week[CmbDay.SelectedIndex - 1];
+            s.Hour = CmbTime.SelectedIndex / 2;
+            s.Minute = CmbTime.SelectedIndex % 2 * 30;
+            Save();
+            // Windows keeps the time, so a schedule that's on is changed right away.
+            if (task != null && !TaskMoved) await InstallTask("Schedule changed to " + ScheduledTask.When(s) + ".");
+            else UpdateUi();
+        }
+
+        /// <summary>These are read at every run, so the task itself stays as it is.</summary>
+        void ScheduleOption_Click(object sender, RoutedEventArgs e)
+        {
+            settings.Schedule.OnlyChanged = ChkChanged.IsChecked == true;
+            settings.Schedule.Notify = ChkNotify.IsChecked == true;
+            Save();
+        }
+
+        async Task RunSchedule()
+        {
+            if (task != null && !TaskMoved)
+            {
+                if (!Dialogs.Confirm(this, "Turn off the schedule", "Windows stops backing up your apps by itself. Your backups stay where they are.", "Turn off", true)) return;
+                SetBusy(true, "Turning off the schedule...");
+                try
+                {
+                    await Task.Run(() => ScheduledTask.Remove());
+                    task = null;
+                    settings.Schedule.On = false;
+                    Save();
+                    StatusText.Text = "The schedule is off.";
+                }
+                catch (Exception ex) { Dialogs.Info(this, "Couldn't turn off the schedule", ex.Message, true); }
+                finally { SetBusy(false); }
+                return;
+            }
+            if (!AllowOpenKeys(rows.Where(r => r.Checked && r.Available))) return;
+            await InstallTask($"Backing up {ScheduledTask.When(settings.Schedule)}.");
+        }
+
+        async Task InstallTask(string done)
+        {
+            SetBusy(true, "Saving the schedule...");
+            try
+            {
+                var s = settings.Schedule;
+                await Task.Run(() => ScheduledTask.Install(s, ExePath));
+                task = await Task.Run(() => ScheduledTask.Read());
+                if (task == null) throw new IOException("Windows didn't keep the task.");
+                s.On = true;
+                Save();
+                StatusText.Text = done;
+            }
+            catch (Exception ex) { Dialogs.Info(this, "Couldn't set up the schedule", ex.Message, true); }
+            finally { SetBusy(false); }
+        }
+
+        void UpdateScheduleState()
+        {
+            var s = settings.Schedule;
+            ScheduleState.Text = task == null ? "Off" : TaskMoved ? "On, but for another copy of the app"
+                : !task.Enabled ? "Turned off in Task Scheduler. Turn it on there, or turn the schedule off and on here."
+                : $"On. Next backup {ScheduledTask.NextRun(s, DateTime.Now):ddd d MMM, HH:mm}.";
+            ScheduleState.SetResourceReference(TextBlock.ForegroundProperty, task == null ? "SubText" : task.Enabled && !TaskMoved ? "Good" : "Warning");
+            var last = runs.LastOrDefault();
+            ScheduleLast.Text = last == null ? (task == null ? "" : "It hasn't run yet.") : $"Last run {last.LocalTime():ddd d MMM, HH:mm}. {last.Summary}";
+        }
+
+        /// <summary>The last scheduled backups, newest first, where the log of a backup would be.</summary>
+        void ShowRuns()
+        {
+            LogPanel.Children.Clear();
+            if (runs.Count == 0) return;
+            Log("Last scheduled backups", "Text", true);
+            foreach (var r in Enumerable.Reverse(runs).Take(10))
+            {
+                Log($"{r.LocalTime():ddd d MMM, HH:mm}  {r.Summary}", r.Result == ScheduleRun.Failed ? "Danger" : r.Result == ScheduleRun.Warning ? "Warning" : "Text", true);
+                foreach (var p in r.Problems.Take(6)) Log(p, "Warning");
+                foreach (var p in r.Skipped.Take(6)) Log(p);
+            }
+            LogScroll.ScrollToTop();
+        }
+
+        void RunNow_Click(object sender, RoutedEventArgs e)
+        {
+            string before = runs.LastOrDefault()?.TimeUtc;
+            try { ScheduledTask.RunNow(); }
+            catch (Exception ex) { Dialogs.Info(this, "Couldn't start it", ex.Message, true); return; }
+            StatusText.Text = "Backing up in the background. The result shows here when it's done.";
+            runWatch?.Stop();
+            var started = DateTime.UtcNow;
+            runWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            runWatch.Tick += async (s, a) =>
+            {
+                var now = SettingsStore.LoadRuns();
+                bool finished = now.LastOrDefault()?.TimeUtc != before;
+                if (!finished && DateTime.UtcNow - started < TimeSpan.FromMinutes(30)) return;
+                if (busy) return; // tried again on the next tick
+                runWatch.Stop();
+                if (finished && Scheduling) await Reload("Scheduled backup finished. " + now.Last().Summary);
+            };
+            runWatch.Start();
+        }
+
+        void Tasks_Click(object sender, RoutedEventArgs e)
+        {
+            try { Process.Start(new ProcessStartInfo("taskschd.msc") { UseShellExecute = true }); }
+            catch (Exception ex) { Dialogs.Info(this, "Couldn't open Task Scheduler", ex.Message); }
+        }
+
+        /// <summary>Asks once before private keys without a passphrase go into a backup.</summary>
+        bool AllowOpenKeys(IEnumerable<AppRow> chosen)
+        {
+            var open = chosen.Where(r => r.Plan != null).SelectMany(r => r.Plan.OpenKeys).ToList();
+            if (open.Count == 0 || settings.SaveOpenKeys) return true;
+            if (!Dialogs.Confirm(this, "Private keys without a passphrase",
+                $"These SSH keys have no passphrase:\r\n\r\n{string.Join("\r\n", open)}\r\n\r\n" +
+                $"The backup isn't encrypted, so anyone who can open it can use them to sign in as you. It's saved to {settings.BackupFolder}. Think twice if that folder is synced to the cloud or shared.\r\n\r\n" +
+                "To protect a key first, run ssh-keygen -p -f with the path of the key and choose a passphrase. You won't be asked this again.", "Save them anyway", true)) return false;
+            settings.SaveOpenKeys = true;
+            Save();
+            return true;
         }
 
         /// <summary>Gets programs out of the way, by the app or by the user. Returns false if the user cancels.</summary>
@@ -690,16 +884,7 @@ namespace QuickAppBackup
             if (older.Count > 0 && !Dialogs.Confirm(this, "A backup is newer",
                 $"There's a backup with settings that aren't on this PC for: {string.Join(", ", older)}.\r\n\r\n" +
                 "Backing up now makes this PC's settings the newest. The other backup isn't deleted, but you'd have to pick its file by hand to restore it.", "Back up anyway", true)) return;
-            var open = chosen.SelectMany(r => r.Plan.OpenKeys).ToList();
-            if (open.Count > 0 && !settings.SaveOpenKeys)
-            {
-                if (!Dialogs.Confirm(this, "Private keys without a passphrase",
-                    $"These SSH keys have no passphrase:\r\n\r\n{string.Join("\r\n", open)}\r\n\r\n" +
-                    $"The backup isn't encrypted, so anyone who can open it can use them to sign in as you. It's saved to {settings.BackupFolder}. Think twice if that folder is synced to the cloud or shared.\r\n\r\n" +
-                    "To protect a key first, run ssh-keygen -p -f with the path of the key and choose a passphrase. You won't be asked this again.", "Save them anyway", true)) return;
-                settings.SaveOpenKeys = true;
-                Save();
-            }
+            if (!AllowOpenKeys(chosen)) return;
             if (!await WaitForClosed(() => chosen.SelectMany(r => Engine.BackupBlockers(r.Plan)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                                "These keep their data in a database that can't be copied while they're open:")) return;
             await Work("Backing up...", async log =>
@@ -768,6 +953,17 @@ namespace QuickAppBackup
         }
 
         async Task Work(string title, Func<Action<string>, Task> work)
+        {
+            if (!WorkLock.TryEnter(TimeSpan.Zero))
+            {
+                Dialogs.Info(this, "A scheduled backup is running", "Windows started the scheduled backup. Try again when it's finished. The result shows on the Schedule tab.");
+                return;
+            }
+            try { await DoWork(title, work); }
+            finally { WorkLock.Exit(); }
+        }
+
+        async Task DoWork(string title, Func<Action<string>, Task> work)
         {
             LogPanel.Children.Clear();
             SetBusy(true, title);

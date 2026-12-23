@@ -31,6 +31,7 @@
       <StackPanel Orientation="Horizontal">
         <RadioButton x:Name="TabBackup" Style="{StaticResource Tab}" Content="Back up" IsChecked="True" Checked="Tab_Checked"/>
         <RadioButton x:Name="TabRestore" Style="{StaticResource Tab}" Content="Restore" Checked="Tab_Checked"/>
+        <RadioButton x:Name="TabSchedule" Style="{StaticResource Tab}" Content="Schedule" Checked="Tab_Checked"/>
         <Grid Width="260" Margin="12,0,0,0" VerticalAlignment="Center">
           <TextBox x:Name="SearchBox" TextChanged="Search_Changed" ToolTip="Ctrl+F. Esc clears it."/>
           <TextBlock x:Name="SearchHint" Text="Search apps" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
@@ -168,6 +169,25 @@
           </WrapPanel>
           <TextBlock x:Name="SideInfo" TextWrapping="Wrap" Foreground="{DynamicResource SubText}" FontSize="12" Margin="0,2,0,0"/>
           <TextBlock x:Name="SideWarning" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" FontSize="12" Margin="0,8,0,0"/>
+          <StackPanel x:Name="SchedulePanel" Margin="0,6,0,0" Visibility="Collapsed">
+            <TextBlock Text="When" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="110"/>
+              </Grid.ColumnDefinitions>
+              <ComboBox x:Name="CmbDay" SelectionChanged="ScheduleWhen_Changed" AutomationProperties.Name="Day"/>
+              <ComboBox x:Name="CmbTime" Grid.Column="1" Margin="8,0,0,0" SelectionChanged="ScheduleWhen_Changed" AutomationProperties.Name="Time"/>
+            </Grid>
+            <CheckBox x:Name="ChkChanged" Content="Only apps that changed since their last backup" Margin="0,12,0,0" Click="ScheduleOption_Click"/>
+            <CheckBox x:Name="ChkNotify" Content="Show a notification if something needs a look" Margin="0,8,0,0" Click="ScheduleOption_Click"/>
+            <TextBlock x:Name="ScheduleState" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,14,0,0"/>
+            <TextBlock x:Name="ScheduleLast" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0" Foreground="{DynamicResource SubText}"/>
+            <WrapPanel Margin="0,8,0,0">
+              <Button x:Name="BtnRunNow" Content="Run now" Click="RunNow_Click" ToolTip="Let Windows start the scheduled backup now, the way it will at the set time"/>
+              <Button x:Name="BtnTasks" Content="Open Task Scheduler" Click="Tasks_Click"/>
+            </WrapPanel>
+          </StackPanel>
         </StackPanel>
         <Button x:Name="BtnGo" DockPanel.Dock="Bottom" Style="{StaticResource AccentButton}" Margin="0,8,0,0" Padding="12,8" Click="Go_Click"/>
         <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Auto" Margin="0,14,0,0">

@@ -17,6 +17,12 @@ namespace QuickAppBackup
                 Shutdown(Admin.RunHelper(e.Args[1], e.Args[2]));
                 return;
             }
+            // Started by Windows Task Scheduler.
+            if (e.Args.Length == 1 && e.Args[0] == ScheduledTask.Argument)
+            {
+                Shutdown(ScheduledRunner.Run());
+                return;
+            }
 
             DispatcherUnhandledException += OnUnhandled;
             ThemeManager.Init(this);

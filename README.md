@@ -68,6 +68,25 @@ always the newest backup of every app. Zips it can't read are never touched.
 
 **Search** with Ctrl+F. Hidden apps stay ticked, and the button tells you how many there are.
 
+## Schedule
+
+The **Schedule** tab backs up by itself, every day or once a week at a time you choose. Windows Task Scheduler starts the
+app at that time without a window, and it closes again when it's done. Nothing runs in the background in between, and it
+doesn't need administrator permission.
+
+- It has its own ticks, separate from the **Back up** tab. Apps added later are ticked.
+- It runs while you're signed in. If the PC was off or asleep at that time, it runs as soon as it can.
+- **Only apps that changed** is on by default. When nothing changed, no file is made.
+- It skips an app that's open with a database, like Brave, MediaMonkey or tinyMediaManager, and tries again next time. You
+  only hear about it once its last backup is more than a week old.
+- It skips an app with a newer backup from another PC, so that backup doesn't get buried. Restore it, or back it up by hand.
+- Firewall rules need administrator permission, so they're never part of it.
+- **Clean up**'s setting to keep only the newest backups applies afterwards too.
+- If something needs a look, a notification says so. Click it to open the app. The tab lists the last scheduled backups.
+- The task is called `Quick App Backup (<your user name>)`, and **Open Task Scheduler** shows it. If you move the app, open it
+  from its new place and click **Update schedule**. After a clean install, turn the schedule on again.
+- While a scheduled backup runs, the app waits with its own backups and restores, and the other way round.
+
 ## Comparing
 
 Every app shows how this PC compares with its newest backup, and the bar above the list suggests what to do:
