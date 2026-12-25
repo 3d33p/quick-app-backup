@@ -192,7 +192,8 @@ namespace QuickAppBackup
                 }
                 var list = Restoring ? await LoadBackup() : await Task.Run(() => ScanApps(schedule));
                 rows.Clear();
-                foreach (var r in list.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase))
+                // What can be backed up or restored first, then the rest. Each part alphabetically.
+                foreach (var r in list.OrderBy(r => !r.Available).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase))
                 {
                     r.PropertyChanged += Row_Changed;
                     rows.Add(r);
