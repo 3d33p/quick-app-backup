@@ -160,6 +160,8 @@
         <StackPanel DockPanel.Dock="Top">
           <TextBlock x:Name="SideTitle" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
           <TextBox x:Name="PathBox" IsReadOnly="True"/>
+          <ComboBox x:Name="CmbFrom" Margin="0,8,0,0" Visibility="Collapsed" SelectionChanged="From_Changed" AutomationProperties.Name="Backups from"
+                    ToolTip="Which PC's backups to restore"/>
           <WrapPanel Margin="0,8,0,0">
             <Button x:Name="BtnBrowse" Content="Change..." Click="Browse_Click"/>
             <Button x:Name="BtnNewest" Content="Use newest" Click="Newest_Click" ToolTip="Take the newest backup of each app again"/>

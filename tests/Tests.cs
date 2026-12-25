@@ -54,7 +54,7 @@ static class Tests
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, MediaAndKeys, Scheduling, Firefox, FolderGuess, ListDetails, Comparing, CleaningUp, WhatChanged, ClosingApps })
+            foreach (var t in new Action[] { AppList, JsonFormat, PathRewriting, RoundTrip, SafetyNet, DamagedBackups, RegistryAndCustom, BraveProfiles, MoreApps, MediaAndKeys, Scheduling, TwoPcs, Firefox, FolderGuess, ListDetails, Comparing, CleaningUp, WhatChanged, ClosingApps })
             {
                 Console.WriteLine(t.Method.Name);
                 try { t(); } catch (Exception ex) { Check(false, "threw " + ex); }
@@ -762,6 +762,58 @@ static class Tests
             Check(Json.Read<List<ScheduleRun>>(Json.Write(new List<ScheduleRun> { r })).Single().Problems.Count == 1, "runs are kept as JSON");
         }
         finally { Engine.WindowsId = null; }
+    }
+
+    static void TwoPcs()
+    {
+        string folder = P(root, "drive");
+        string Hotkeys() => F("%DOCUMENTS%", "ShareX", "HotkeysConfig.json");
+        string Fans() => F("%APPDATA%", "OpenRGB", "OpenRGB.json");
+        void Main() { UsePc("pcMain", "bob"); Engine.PcName = "ROG-PC"; Engine.WindowsId = "MAIN"; }
+        void Deck() { UsePc("pcDeck", "bob"); Engine.PcName = "WindowsDeck"; Engine.WindowsId = "DECK"; }
+        try
+        {
+            Main();
+            Put(Hotkeys(), "main"); Put(Fans(), "main rgb");
+            var e = NewEngine();
+            e.Backup(Plans(e, "sharex", "openrgb"), folder, Quiet);
+            Deck();
+            Put(Hotkeys(), "deck"); Put(Fans(), "deck rgb");
+            e = NewEngine();
+            e.Backup(Plans(e, "sharex", "openrgb"), folder, Quiet);
+
+            Main();
+            e = NewEngine();
+            var plan = Plans(e, "sharex").Single();
+            var own = Engine.LastBackups(folder, pc: Engine.PcName);
+            var mine = Engine.LastBackups(folder, true);
+            Check(own["sharex"].Machine == "ROG-PC" && e.Compare(plan, own["sharex"], mine["sharex"]) == SyncState.Same,
+                  "a newer backup from the other PC doesn't make this one look out of date");
+            var deck = Engine.LastBackups(folder, pc: "WindowsDeck");
+            Check(deck["sharex"].Machine == "WindowsDeck" && !deck["sharex"].ThisPc && e.Compare(plan, deck["sharex"], mine["sharex"]) == SyncState.BackupNewer,
+                  "but restoring from it is still offered on purpose");
+            Check(Engine.LastBackups(folder)["sharex"].Machine == "WindowsDeck", "and 'any PC' still means the newest");
+            var pcs = Engine.Pcs(folder);
+            Check(pcs.Count == 2 && pcs[0].Name == "ROG-PC" && pcs[0].This && !pcs[1].This, "lists this PC first");
+            Check(e.AllApps().Single(a => a.id == "openrgb").pcSpecific != null && e.AllApps().Single(a => a.id == "syncthing").pcSpecific != null
+                  && e.AllApps().Single(a => a.id == "sharex").pcSpecific == null, "knows which settings belong to one PC");
+
+            Put(Hotkeys(), "main 2");
+            var s = new Settings { BackupFolder = folder };
+            s.Schedule.Unticked = e.AllApps().Select(a => a.id).Where(id => id != "sharex").ToList();
+            var r = NewEngine(s).RunScheduled(Quiet);
+            Check(r.Result == ScheduleRun.Done && r.Problems.Count == 0, "scheduled backups aren't held up by the other PC " + string.Join("; ", r.Problems));
+
+            // Windows reinstalled: same name, new installation, default settings.
+            Engine.WindowsId = "MAIN2";
+            Put(Hotkeys(), "defaults");
+            e = NewEngine();
+            own = Engine.LastBackups(folder, pc: Engine.PcName);
+            Check(own["sharex"].ThisPc && !own["sharex"].Mine && e.Compare(Plans(e, "sharex").Single(), own["sharex"], null) == SyncState.BackupNewer,
+                  "after a clean install it still suggests this PC's own backup");
+            Check(Engine.Pcs(folder)[0].Name == "ROG-PC", "and it's still this PC");
+        }
+        finally { Engine.WindowsId = null; Engine.PcName = null; }
     }
 
     static void RegistryAndCustom()

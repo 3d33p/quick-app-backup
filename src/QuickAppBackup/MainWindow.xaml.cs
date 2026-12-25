@@ -35,6 +35,8 @@ namespace QuickAppBackup
         public string State { get; set; } = "";
         public string StateLevel { get; set; } = "";
         public SyncState Sync;
+        /// <summary>From another PC, and tied to that PC's hardware or identity. Never suggested.</summary>
+        public bool PcTied;
         public bool SuggestBackup => Sync == SyncState.NotBackedUp || Sync == SyncState.PcNewer || Sync == SyncState.NoFingerprint;
         public bool SuggestRestore => Sync == SyncState.BackupNewer || Sync == SyncState.Missing;
         /// <summary>The backup to restore from.</summary>
@@ -57,7 +59,7 @@ namespace QuickAppBackup
             Newest = b;
             if (b != null)
             {
-                Backup = $"Backed up {b.Created:d MMM yyyy, HH:mm}" + (b.Mine ? "" : " on " + b.Machine);
+                Backup = $"Backed up {b.Created:d MMM yyyy, HH:mm}" + (b.Mine ? "" : b.ThisPc ? ", before Windows was reinstalled" : " on " + b.Machine);
                 BackupTip = $"{b.File}\r\n{Fmt.Size(b.Bytes)}, made on {b.Machine}";
             }
             switch (state)
@@ -111,6 +113,10 @@ namespace QuickAppBackup
         bool loadingSchedule;
         DispatcherTimer runWatch;
         static readonly string ExePath = Process.GetCurrentProcess().MainModule.FileName;
+        /// <summary>The PCs with backups in the folder, and the one the Restore tab takes them from. "" is any PC, null not chosen yet.</summary>
+        List<PcInfo> pcs = new List<PcInfo>();
+        string restoreFrom;
+        bool fillingFrom;
 
         bool Restoring => TabRestore.IsChecked == true;
         bool Scheduling => TabSchedule.IsChecked == true;
@@ -217,8 +223,11 @@ namespace QuickAppBackup
         {
             var apps = engine.AllApps();
             var list = new AppRow[apps.Count];
-            var last = Engine.LastBackups(settings.BackupFolder);
+            // Only this PC's own backups. Another PC that saves to the same folder keeps its own settings, and its
+            // backups are on the Restore tab.
+            var last = Engine.LastBackups(settings.BackupFolder, pc: Engine.PcName);
             var mine = Engine.LastBackups(settings.BackupFolder, true);
+            pcs = Engine.Pcs(settings.BackupFolder);
             Parallel.For(0, apps.Count, i =>
             {
                 string id = apps[i].id;
@@ -296,17 +305,23 @@ namespace QuickAppBackup
         async Task<List<AppRow>> LoadBackup()
         {
             if (restoreFile != null && !File.Exists(restoreFile)) restoreFile = null;
-            string file = restoreFile;
+            string file = restoreFile, folder = settings.BackupFolder;
+            pcs = await Task.Run(() => Engine.Pcs(folder));
+            // This PC's own backups by default, or every PC's on a PC that has none yet.
+            if (restoreFrom == null || restoreFrom != "" && !pcs.Any(p => string.Equals(p.Name, restoreFrom, StringComparison.OrdinalIgnoreCase)))
+                restoreFrom = pcs.Any(p => p.This) ? Engine.PcName : "";
+            FillFrom();
+            string from = restoreFrom == "" ? null : restoreFrom;
             var list = await Task.Run(() =>
             {
                 var found = file != null ? Engine.Infos(Engine.ReadManifest(file), file)
-                    : Engine.LastBackups(settings.BackupFolder).Values.ToList();
+                    : Engine.LastBackups(folder, pc: from).Values.ToList();
                 var mine = Engine.LastBackups(settings.BackupFolder, true);
                 return found.AsParallel().AsOrdered().Select(b => RestoreRow(b, mine.TryGetValue(b.App.Id, out var own) ? own : null)).ToList();
             });
             int files = list.Select(r => r.File).Distinct().Count();
             SideInfo.Text = list.Count == 0 ? "" : file == null
-                ? $"Taken from {files} {(files == 1 ? "backup" : "backups")} in {settings.BackupFolder}."
+                ? $"Taken from {files} {(files == 1 ? "backup" : "backups")} in {settings.BackupFolder}" + (from == null ? "." : $", made on {from}.")
                 : list[0].Backup.Replace("Backed up", "Made") + ".";
             return list;
         }
@@ -330,9 +345,17 @@ namespace QuickAppBackup
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
             row.SetBackup(b, state);
+            string tied = b.ThisPc ? null : engine.FindApp(a)?.pcSpecific;
             bool firewall = a.Parts.Any(p => p.Kind == "firewall");
             // With a file picked by hand, the user wants what's in it. Firewall rules replace everything, so they're always a deliberate choice.
             row.Checked = !firewall && (row.SuggestRestore || restoreFile != null && state != SyncState.Same);
+            if (tied != null)
+            {
+                row.PcTied = true;
+                row.Checked = false;
+                row.Detail = $"Set up for {b.Machine}, including {tied}. Only restore it here if this PC is meant to replace that one.";
+                row.Level = "Warning";
+            }
             if (a.Parts.Any(p => p.Target != null && p.Target.StartsWith(Folders.Install, StringComparison.OrdinalIgnoreCase)) && engine.InstallDirForRestore(a) == null)
             {
                 row.Detail = $"{row.Name} wasn't found on this PC. Install it first, or use Set folder.";
@@ -390,6 +413,7 @@ namespace QuickAppBackup
             SchedulePanel.Visibility = schedule ? Visibility.Visible : Visibility.Collapsed;
             PathBox.Text = restore ? restoreFile ?? "Newest backup of each app" : settings.BackupFolder ?? "";
             BtnNewest.Visibility = restore && restoreFile != null ? Visibility.Visible : Visibility.Collapsed;
+            CmbFrom.Visibility = restore && restoreFile == null && pcs.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             BtnBrowse.Content = restore ? "Choose file..." : "Change...";
             BtnGo.Content = restore ? (n == 1 ? "Restore 1 app" : $"Restore {n} apps") : (n == 1 ? "Back up 1 app" : $"Back up {n} apps");
             int hidden = rows.Count(r => r.Checked && r.Available && !Matches(r));
@@ -448,15 +472,20 @@ namespace QuickAppBackup
             if (again > 0) say.Add(Apps(again, "needs one new backup before it can be compared.", "need one new backup before they can be compared."));
             if (both > 0) say.Add(Apps(both, "changed here and in a newer backup, so you have to choose which to keep.", "changed here and in a newer backup, so you have to choose which to keep."));
             if (say.Count == 0 && rows.Any(r => r.Sync == SyncState.Same)) say.Add("Everything that can be compared is up to date.");
+            // A new PC, or one with a new name: its settings are probably defaults, and the real ones are in another PC's backups.
+            var others = pcs.Where(p => !p.This).Select(p => p.Name).ToList();
+            bool newPc = !Restoring && others.Count > 0 && !pcs.Any(p => p.This);
+            if (newPc)
+                say.Insert(0, $"This PC has no backups yet, but {string.Join(" and ", others)} {(others.Count == 1 ? "has" : "have")}. If it's new or was renamed, restore first.");
             TipText.Text = string.Join(" ", say);
             TipBar.Visibility = say.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             int pick = rows.Count(Suggested);
             BtnTipSelect.Content = Restoring ? "Select what to restore" : "Select what to back up";
             BtnTipSelect.Visibility = pick > 0 ? Visibility.Visible : Visibility.Collapsed;
-            BtnTipRestore.Visibility = !Restoring && newer + both > 0 ? Visibility.Visible : Visibility.Collapsed;
+            BtnTipRestore.Visibility = !Restoring && (newer + both > 0 || newPc) ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        bool Suggested(AppRow r) => r.Available && (Restoring ? r.SuggestRestore && r.Saved.Parts.All(p => p.Kind != "firewall") : r.SuggestBackup && (r.Plan.OpenKeys.Count == 0 || settings.SaveOpenKeys));
+        bool Suggested(AppRow r) => r.Available && (Restoring ? r.SuggestRestore && !r.PcTied && r.Saved.Parts.All(p => p.Kind != "firewall") : r.SuggestBackup && (r.Plan.OpenKeys.Count == 0 || settings.SaveOpenKeys));
 
         void TipSelect_Click(object sender, RoutedEventArgs e)
         {
@@ -530,6 +559,24 @@ namespace QuickAppBackup
                 $"This brings back the settings from before the restore on {saved[0].Created:d MMM yyyy, HH:mm} for: {string.Join(", ", saved.Select(b => b.App.Name).OrderBy(n => n))}.\r\n\r\n" +
                 "Anything changed since then in these apps is replaced. Apps that had no settings before the restore stay as they are, and so do firewall rules and extensions.", "Undo")) return;
             await DoRestore(saved, "Undone for");
+        }
+
+        void FillFrom()
+        {
+            fillingFrom = true;
+            CmbFrom.Items.Clear();
+            CmbFrom.Items.Add(new ComboBoxItem { Content = "Newest of each app, from any PC", Tag = "" });
+            foreach (var p in pcs)
+                CmbFrom.Items.Add(new ComboBoxItem { Content = $"{p.Name}{(p.This ? " (this PC)" : "")}, last backup {p.LastUtc.ToLocalTime():d MMM yyyy}", Tag = p.Name });
+            CmbFrom.SelectedItem = CmbFrom.Items.Cast<ComboBoxItem>().FirstOrDefault(i => string.Equals((string)i.Tag, restoreFrom, StringComparison.OrdinalIgnoreCase));
+            fillingFrom = false;
+        }
+
+        async void From_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (fillingFrom || !(CmbFrom.SelectedItem is ComboBoxItem item)) return;
+            restoreFrom = (string)item.Tag;
+            await Reload();
         }
 
         async void Newest_Click(object sender, RoutedEventArgs e)
@@ -918,10 +965,12 @@ namespace QuickAppBackup
             bool firewall = chosen.Any(r => r.Saved.Parts.Any(p => p.Kind == "firewall"));
             string names = string.Join(", ", chosen.Select(r => r.Name));
             var newerHere = chosen.Where(r => r.Sync == SyncState.PcNewer || r.Sync == SyncState.Conflict).Select(r => r.Name).ToList();
+            var tied = chosen.Where(r => r.PcTied).ToList();
             if (!Dialogs.Confirm(this, "Restore settings",
                 $"This replaces the current settings of: {names}.\r\n\r\nThe current ones are saved to a separate backup first." +
                 (newerHere.Count > 0 ? $"\r\n\r\nThis PC has changes that aren't in the backup for: {string.Join(", ", newerHere)}." : "") +
-                (firewall ? "\r\n\r\nAll firewall rules on this PC are replaced by the ones in the backup." : ""), "Restore", firewall || newerHere.Count > 0)) return;
+                (tied.Count > 0 ? $"\r\n\r\nThese were set up for another PC: {string.Join(", ", tied.Select(r => $"{r.Name} (from {r.Newest.Machine})"))}. Only restore them if this PC replaces that one." : "") +
+                (firewall ? "\r\n\r\nAll firewall rules on this PC are replaced by the ones in the backup." : ""), "Restore", firewall || newerHere.Count > 0 || tied.Count > 0)) return;
             await DoRestore(chosen.Select(r => r.Newest).ToList(), "Restored");
         }
 

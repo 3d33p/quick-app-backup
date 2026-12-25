@@ -35,6 +35,8 @@ namespace QuickAppBackup.Core
         public string restoreNote { get; set; }
         /// <summary>Its programs must be closed before backing up too, because their database can't be copied while it's open.</summary>
         public bool closeFirst { get; set; }
+        /// <summary>What ties the settings to one PC, so they aren't suggested for another.</summary>
+        public string pcSpecific { get; set; }
         public bool custom { get; set; }
         public List<ItemDef> items { get; set; }
     }

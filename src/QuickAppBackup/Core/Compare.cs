@@ -73,7 +73,7 @@ namespace QuickAppBackup.Core
         {
             if (m.Windows != null) return m.Windows == WindowsId;
             // Backups from before the ID was added: same PC name, and made after this Windows was installed.
-            if (!string.Equals(m.Machine, Environment.MachineName, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!SamePc(m.Machine)) return false;
             try
             {
                 using (var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))

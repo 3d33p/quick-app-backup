@@ -60,6 +60,7 @@
   },
   {
     "id": "fancontrol", "name": "Fan Control",
+    "pcSpecific": "its fans and sensors",
     "exe": "FanControl.exe", "processes": ["FanControl"],
     "items": [
       { "kind": "folder", "path": "%INSTALL%\\Configurations" },
@@ -68,6 +69,7 @@
   },
   {
     "id": "afterburner", "name": "MSI Afterburner",
+    "pcSpecific": "its graphics card",
     "exe": "MSIAfterburner.exe", "processes": ["MSIAfterburner"],
     "restoreNote": "Overclock profiles belong to one graphics card and are ignored on a different one.",
     "items": [ { "kind": "folder", "path": "%INSTALL%\\Profiles" } ]
@@ -79,6 +81,7 @@
   },
   {
     "id": "syncthing", "name": "Syncthing + SyncTrayzor",
+    "pcSpecific": "its Syncthing identity, so both PCs would act as the same device",
     "processes": ["syncthing", "SyncTrayzor"],
     "restoreNote": "The new PC takes over this PC's Syncthing identity. Don't run both at the same time. The index is rebuilt on first start.",
     "items": [
@@ -180,6 +183,7 @@
   },
   {
     "id": "openrgb", "name": "OpenRGB",
+    "pcSpecific": "its RGB devices",
     "processes": ["OpenRGB"],
     "restoreNote": "Profiles only apply to the same RGB devices.",
     "items": [

@@ -179,7 +179,7 @@ namespace QuickAppBackup.Core
                 if (!Directory.Exists(folder) && (parent == null || !Directory.Exists(parent)))
                     throw new IOException($"The backup folder {folder} isn't there. Is its drive connected?");
 
-                var last = LastBackups(folder);
+                var last = LastBackups(folder, pc: PcName); // other PCs keep their own settings
                 var mine = LastBackups(folder, true);
                 var plans = new List<Plan>();
                 foreach (var app in AllApps().Where(a => !s.Unticked.Contains(a.id)).OrderBy(a => a.name, StringComparer.CurrentCultureIgnoreCase))
@@ -200,7 +200,7 @@ namespace QuickAppBackup.Core
                     if (state == SyncState.BackupNewer || state == SyncState.Conflict)
                     {
                         // Saving this PC's settings would make them the newest and hide the backup worth restoring.
-                        run.Problems.Add($"{app.name}: skipped, because a backup from {b.Machine} has settings that aren't on this PC. Restore it, or back up by hand to keep this PC's.");
+                        run.Problems.Add($"{app.name}: skipped, because a backup made before Windows was reinstalled has settings that aren't here. Restore it, or back up by hand to keep the current ones.");
                         continue;
                     }
                     if (s.OnlyChanged && state == SyncState.Same) continue;

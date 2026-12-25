@@ -79,13 +79,30 @@ doesn't need administrator permission.
 - **Only apps that changed** is on by default. When nothing changed, no file is made.
 - It skips an app that's open with a database, like Brave, MediaMonkey or tinyMediaManager, and tries again next time. You
   only hear about it once its last backup is more than a week old.
-- It skips an app with a newer backup from another PC, so that backup doesn't get buried. Restore it, or back it up by hand.
+- It skips an app whose backup from before a clean install has settings that aren't here yet, so that backup doesn't get
+  buried. Restore it, or back it up by hand.
 - Firewall rules need administrator permission, so they're never part of it.
 - **Clean up**'s setting to keep only the newest backups applies afterwards too.
 - If something needs a look, a notification says so. Click it to open the app. The tab lists the last scheduled backups.
 - The task is called `Quick App Backup (<your user name>)`, and **Open Task Scheduler** shows it. If you move the app, open it
   from its new place and click **Update schedule**. After a clean install, turn the schedule on again.
 - While a scheduled backup runs, the app waits with its own backups and restores, and the other way round.
+
+## Several PCs, one folder
+
+More than one PC can save to the same folder, a synced cloud folder for example. Each PC is known by its name, which
+usually stays the same after a clean install.
+
+- The **Back up** and **Schedule** tabs only compare with this PC's own backups. The other PC's backups never make this
+  one look out of date, and never stop a scheduled backup.
+- The **Restore** tab shows this PC's own backups. Use **From** to restore another PC's instead, or the newest of each
+  app from any PC. On a PC that hasn't made a backup yet, it starts with every PC's.
+- A new PC, or one that was renamed, gets a hint to restore from the other PC first.
+- Settings that belong to one PC aren't ticked when they come from another: Fan Control (fans and sensors), MSI
+  Afterburner (graphics card), OpenRGB (RGB devices) and Syncthing, whose identity would make both PCs act as one device.
+  Restore them only if this PC replaces the other.
+- **Clean up** keeps the newest backups of each PC separately.
+- Give your PCs different names. Two PCs with the same name are treated as one.
 
 ## Comparing
 

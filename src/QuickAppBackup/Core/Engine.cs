@@ -42,6 +42,16 @@ namespace QuickAppBackup.Core
         /// <summary>Made on this Windows installation.</summary>
         public bool Mine;
         public BackedUpApp App;
+        /// <summary>Made on this PC, now or before Windows was reinstalled. Goes by the PC's name.</summary>
+        public bool ThisPc => Mine || Engine.SamePc(Machine);
+    }
+
+    /// <summary>A PC that saves backups to the folder.</summary>
+    public sealed class PcInfo
+    {
+        public string Name;
+        public DateTime LastUtc;
+        public bool This;
     }
 
     public sealed class OpenPage { public string Title, Exe, Args; }
@@ -310,16 +320,38 @@ namespace QuickAppBackup.Core
 
         static readonly Dictionary<string, Manifest> manifests = new Dictionary<string, Manifest>(StringComparer.OrdinalIgnoreCase);
 
+        static string pcName;
+
+        /// <summary>This PC's name. It usually stays the same after a clean install, unlike WindowsId.</summary>
+        public static string PcName
+        {
+            get => pcName ?? Environment.MachineName;
+            set { pcName = value; } // for the tests
+        }
+
+        public static bool SamePc(string machine) => string.Equals(machine, PcName, StringComparison.OrdinalIgnoreCase);
+
         /// <summary>App id -> its newest backup in a folder. Files that can't be read are skipped.</summary>
         /// <param name="mineOnly">Only backups made on this Windows installation.</param>
-        public static Dictionary<string, BackupInfo> LastBackups(string folder, bool mineOnly = false)
+        /// <param name="pc">Only backups made on this PC, by name. Null for any PC.</param>
+        public static Dictionary<string, BackupInfo> LastBackups(string folder, bool mineOnly = false, string pc = null)
         {
+            bool Wanted(BackupInfo b) => (b.Mine || !mineOnly) &&
+                (pc == null || (SamePc(pc) ? b.ThisPc : !b.Mine && string.Equals(b.Machine, pc, StringComparison.OrdinalIgnoreCase)));
             var last = new Dictionary<string, BackupInfo>();
             foreach (var f in ReadFolder(folder, FilePrefix))
                 foreach (var b in Infos(f.Value, f.Key.FullName))
-                    if ((b.Mine || !mineOnly) && (!last.TryGetValue(b.App.Id, out var seen) || b.TimeUtc > seen.TimeUtc)) last[b.App.Id] = b;
+                    if (Wanted(b) && (!last.TryGetValue(b.App.Id, out var seen) || b.TimeUtc > seen.TimeUtc)) last[b.App.Id] = b;
             return last;
         }
+
+        /// <summary>The PCs that saved backups to a folder: this one first, then the most recent.</summary>
+        public static List<PcInfo> Pcs(string folder) =>
+            ReadFolder(folder, FilePrefix)
+                .Select(f => new { utc = TimeOf(f.Value, f.Key.FullName), m = f.Value })
+                .GroupBy(x => IsMine(x.m, x.utc) ? PcName : x.m.Machine ?? "Unknown PC", StringComparer.OrdinalIgnoreCase)
+                .Select(g => new PcInfo { Name = g.Key, LastUtc = g.Max(x => x.utc), This = SamePc(g.Key) })
+                .OrderByDescending(p => p.This).ThenByDescending(p => p.LastUtc).ToList();
 
         /// <summary>All backups in a folder that can be read. Only opens files that are new or changed since the last time.</summary>
         public static List<KeyValuePair<FileInfo, Manifest>> ReadFolder(string folder, string prefix)
@@ -425,7 +457,7 @@ namespace QuickAppBackup.Core
         RunResult WriteZip(List<BackedUpApp> apps, string folder, string prefix, Action<string> log)
         {
             Directory.CreateDirectory(folder);
-            string name = prefix + Regex.Replace(Environment.MachineName, @"[^\w\-]", "_") + "_" +
+            string name = prefix + Regex.Replace(PcName, @"[^\w\-]", "_") + "_" +
                           DateTime.Now.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture);
             string final = Path.Combine(folder, name + ".zip");
             for (int n = 2; File.Exists(final); n++) final = Path.Combine(folder, name + "_" + n + ".zip");
@@ -451,7 +483,7 @@ namespace QuickAppBackup.Core
                     {
                         Created = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
                         CreatedUtc = Utc(DateTime.UtcNow),
-                        Machine = Environment.MachineName,
+                        Machine = PcName,
                         Windows = WindowsId,
                         Folders = new Dictionary<string, string>(Folders.Known),
                     };
